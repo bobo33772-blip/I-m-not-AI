@@ -17,3 +17,6 @@ playwright-report/
 *.tsbuildinfo
 next-env.d.ts
 coverage/
+
+# 로컬 Convex 데이터
+.convex/

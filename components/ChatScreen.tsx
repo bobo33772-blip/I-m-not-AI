@@ -1,14 +1,17 @@
 "use client";
 
+import { useConvexConnectionState } from "convex/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MAX_QUESTION_LENGTH, type Question } from "@/lib/rules";
-import type { PiiKind } from "@/lib/safety";
-import { askQuestion, cancelQuestion, finishOnboarding, useChat } from "@/lib/store";
+import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
+import { checkText, type PiiKind } from "@/lib/safety";
+import { useChat, type ChatQuestion } from "@/lib/useChat";
 import { BoxMascot } from "./BoxMascot";
 import { CreditDialog, PiiDialog, WelcomeDialog } from "./dialogs";
 
-type Notice = "crisis" | "banned" | null;
+const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
+
+type Notice = "crisis" | "banned" | "failed" | null;
 
 export function ChatScreen() {
   const chat = useChat();
@@ -18,19 +21,37 @@ export function ChatScreen() {
   const [pii, setPii] = useState<PiiKind[] | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const sending = useRef(false);
 
   useEffect(() => {
     if (chat.questions.length > 0 || notice) endRef.current?.scrollIntoView({ block: "end" });
   }, [chat.questions.length, notice]);
 
   async function send(piiConfirmed = false) {
-    const lastCredit = chat.credits === 1;
-    const result = await askQuestion(draft, piiConfirmed);
-    setPii(null);
+    // 상담 번호는 서버를 기다리지 않고 바로 보여 준다. 이 글은 서버로 보내지도 않는다.
+    if (checkText(draft).crisis) {
+      setDraft("");
+      setPii(null);
+      setNotice("crisis");
+      return;
+    }
+    // Enter를 연달아 눌러도 같은 질문이 두 번 가지 않게 한다.
+    if (sending.current || !draft.trim()) return;
+    sending.current = true;
+    let result;
+    try {
+      result = await chat.ask(draft, piiConfirmed);
+    } catch {
+      setNotice("failed");
+      return;
+    } finally {
+      sending.current = false;
+      setPii(null);
+    }
     if (result.ok) {
       setDraft("");
       setNotice(null);
-      if (lastCredit) setCreditOpen(true);
+      if (result.creditsLeft === 0) setCreditOpen(true);
       return;
     }
     switch (result.reason) {
@@ -50,6 +71,7 @@ export function ChatScreen() {
     }
   }
 
+  const credits = chat.onboarded ? chat.credits : INITIAL_CREDITS;
   const empty = chat.questions.length === 0 && notice !== "crisis";
 
   return (
@@ -59,10 +81,10 @@ export function ChatScreen() {
         <button
           className="credits"
           disabled={!chat.ready}
-          aria-label={`남은 크레딧 ${chat.credits}개`}
-          onClick={() => chat.credits === 0 && setCreditOpen(true)}
+          aria-label={`남은 크레딧 ${credits}개`}
+          onClick={() => credits === 0 && setCreditOpen(true)}
         >
-          크레딧 <b>{chat.ready ? chat.credits : "·"}</b>
+          크레딧 <b>{chat.ready ? credits : "·"}</b>
         </button>
         <Link className="switch" href="/work">
           AI로 일하기
@@ -81,7 +103,7 @@ export function ChatScreen() {
         ) : (
           <ol className="turns" aria-live="polite">
             {chat.questions.map((q) => (
-              <Turn key={q.id} question={q} />
+              <Turn key={q.id} question={q} onCancel={() => void chat.cancel(q.id)} />
             ))}
           </ol>
         )}
@@ -101,6 +123,11 @@ export function ChatScreen() {
             욕설, 혐오, 성적인 표현이 있어서 보내지 않았습니다. 고쳐서 다시 보내 주세요.
           </p>
         )}
+        {notice === "failed" && (
+          <p className="error" role="alert">
+            보내지 못했습니다. 잠시 뒤에 다시 보내 주세요.
+          </p>
+        )}
         <div className="field">
           <textarea
             ref={inputRef}
@@ -111,7 +138,7 @@ export function ChatScreen() {
             aria-label="질문"
             onChange={(e) => {
               setDraft(e.target.value);
-              if (notice === "banned") setNotice(null);
+              if (notice !== "crisis") setNotice(null);
             }}
             onKeyDown={(e) => {
               // 한글 조합 중에 누른 Enter는 글자를 확정하는 키라서 보내지 않는다.
@@ -121,19 +148,19 @@ export function ChatScreen() {
               }
             }}
           />
-          <button className="btn primary send" disabled={!chat.ready || !draft.trim()}>
+          <button className="btn primary send" disabled={!chat.onboarded || !draft.trim()}>
             보내기
           </button>
         </div>
         <p className="hint">
-          사람이 읽습니다. 개인정보는 적지 마세요.
+          {chat.onboarded ? <ConnectionHint /> : PRIVACY_HINT}
           <span>
             {draft.length}/{MAX_QUESTION_LENGTH}
           </span>
         </p>
       </form>
 
-      {chat.ready && !chat.onboarded && <WelcomeDialog onStart={() => void finishOnboarding()} />}
+      {chat.needsWelcome && <WelcomeDialog onStart={chat.start} />}
       {creditOpen && <CreditDialog onClose={() => setCreditOpen(false)} />}
       {pii && (
         <PiiDialog
@@ -149,7 +176,13 @@ export function ChatScreen() {
   );
 }
 
-function Turn({ question }: { question: Question }) {
+/** 접속 상태를 읽으면 바로 연결을 시도한다. 빌드 중에 연결하지 않게 시작한 뒤에만 그린다. */
+function ConnectionHint() {
+  const { isWebSocketConnected } = useConvexConnectionState();
+  return isWebSocketConnected ? PRIVACY_HINT : "서버에 연결하는 중입니다. 연결되면 보냅니다.";
+}
+
+function Turn({ question, onCancel }: { question: ChatQuestion; onCancel: () => void }) {
   return (
     <li>
       <p className="ask">{question.text}</p>
@@ -162,7 +195,7 @@ function Turn({ question }: { question: Question }) {
             </p>
             <p className="small">
               10분 안에 답이 없으면 크레딧을 돌려드립니다.{" "}
-              <button className="link" onClick={() => void cancelQuestion(question.id)}>
+              <button className="link" onClick={onCancel}>
                 질문 취소
               </button>
             </p>

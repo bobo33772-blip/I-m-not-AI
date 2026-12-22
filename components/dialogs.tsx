@@ -6,8 +6,19 @@ import type { PiiKind } from "@/lib/safety";
 import { BoxMascot } from "./BoxMascot";
 import { Modal } from "./Modal";
 
-export function WelcomeDialog({ onStart }: { onStart: () => void }) {
+export function WelcomeDialog({ onStart }: { onStart: () => Promise<unknown> }) {
   const [adult, setAdult] = useState(false);
+  const [state, setState] = useState<"idle" | "starting" | "failed">("idle");
+
+  async function start() {
+    setState("starting");
+    try {
+      await onStart();
+    } catch {
+      setState("failed");
+    }
+  }
+
   return (
     <Modal title="사실 저, AI 아님다">
       <BoxMascot size={104} />
@@ -20,7 +31,16 @@ export function WelcomeDialog({ onStart }: { onStart: () => void }) {
         <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
         만 14세 이상입니다
       </label>
-      <button className="btn primary" disabled={!adult} onClick={onStart}>
+      {state === "failed" && (
+        <p className="error" role="alert">
+          시작하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+        </p>
+      )}
+      <button
+        className="btn primary"
+        disabled={!adult || state === "starting"}
+        onClick={() => void start()}
+      >
         알겠슴다, 시작하기
       </button>
     </Modal>
