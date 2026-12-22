@@ -1,0 +1,15 @@
+# 비밀 값: .env.example만 커밋한다
+.env
+.env.*
+!.env.example
+
+node_modules/
+.next/
+out/
+.vercel/
+supabase/.temp/
+supabase/.branches/
+test-results/
+playwright-report/
+*.log
+.DS_Store
