@@ -3,6 +3,7 @@ import { ANSWER_WAIT_MS, screenQuestion } from "../lib/rules";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { addCredits, closeWithRefund } from "./model/credits";
+import { mayAsk } from "./model/limits";
 import { enqueue, withdraw } from "./model/matching";
 import { fileReport } from "./model/reports";
 import { findMember, requireMember } from "./model/session";
@@ -80,6 +81,7 @@ export const ask = mutation({
         v.literal("crisis"),
         v.literal("banned"),
         v.literal("no_credit"),
+        v.literal("too_fast"),
       ),
     }),
     v.object({
@@ -100,6 +102,7 @@ export const ask = mutation({
     const member = await requireMember(ctx, session);
     const rejected = screenQuestion({ text, piiConfirmed, credits: member.credits });
     if (rejected) return rejected;
+    if (!(await mayAsk(ctx, member._id))) return { ok: false as const, reason: "too_fast" as const };
 
     const questionId = await ctx.db.insert("questions", {
       askerId: member._id,

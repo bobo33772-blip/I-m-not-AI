@@ -10,6 +10,8 @@ export const questionStatus = v.union(
   v.literal("answered"),
   v.literal("cancelled"),
   v.literal("expired"),
+  // 답변자가 질문자를 걱정했다. 답 대신 상담 번호를 보여 준다.
+  v.literal("worried"),
 );
 
 export const strength = v.object({
@@ -36,7 +38,12 @@ export default defineSchema({
     answerCount: v.optional(v.number()),
     /** 신고가 쌓이면 이 시각까지 답변할 수 없다. */
     blockedUntil: v.optional(v.number()),
-  }),
+    /** 제한에 이의를 냈고 아직 운영자가 보지 않았다. */
+    appealedAt: v.optional(v.number()),
+  }).index("by_appealedAt", ["appealedAt"]),
+
+  // IP 주소를 알아볼 수 없게 바꾸는 열쇠. 한 줄뿐이다(model/limits.ts).
+  networkKeys: defineTable({ key: v.string() }),
 
   // 브라우저 하나가 세션 하나다. 이전 코드를 쓰면 여러 세션이 한 회원을 가리킨다.
   // 세션 값은 비밀번호와 같아서 해시만 저장한다.
@@ -93,6 +100,7 @@ export default defineSchema({
       v.literal("left"),
       v.literal("skipped"),
       v.literal("cancelled"),
+      v.literal("worried"),
     ),
   }).index("by_questionId_and_memberId", ["questionId", "memberId"]),
 
@@ -117,6 +125,10 @@ export default defineSchema({
     questionId: v.id("questions"),
     kind: v.union(v.literal("answer"), v.literal("question")),
     reason: reportReason,
+    /** 신고한 곳. 주소가 아니라 바꾼 값이다. */
+    network: v.optional(v.string()),
+    /** 운영자가 잘못된 신고로 보았다. 세지 않는다. */
+    dismissed: v.optional(v.boolean()),
   })
     .index("by_targetId", ["targetId"])
     .index("by_questionId_and_reporterId", ["questionId", "reporterId"]),
@@ -131,6 +143,7 @@ export default defineSchema({
       v.literal("answer"),
       v.literal("cancelled"),
       v.literal("expired"),
+      v.literal("worried"),
     ),
   }).index("by_memberId", ["memberId"]),
 });

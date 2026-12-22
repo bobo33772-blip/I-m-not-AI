@@ -18,6 +18,7 @@ import { Stars } from "./ModelCard";
 const ERRORS: Record<ModelRejection | "failed", string> = {
   name_too_long: `이름은 ${MAX_MODEL_NAME}자까지 쓸 수 있습니다.`,
   name_banned: "쓸 수 없는 이름입니다. 욕설, 연락처, 링크는 넣을 수 없습니다.",
+  name_taken: "실제 AI나 운영자, 기관의 이름은 쓸 수 없습니다. 하나뿐인 이름을 지어 주세요.",
   strengths: `강점 ${STRENGTH_COUNT}개에 별 ${TOTAL_STARS}개를 모두 나눠 주세요.`,
   failed: "저장하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.",
 };

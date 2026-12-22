@@ -9,7 +9,7 @@ import {
   type ReportReason,
 } from "@/lib/rules";
 import type { AnswerContent } from "@/lib/useWork";
-import { ReportDialog } from "./dialogs";
+import { ReportDialog, WorryDialog } from "./dialogs";
 import { DrawingPad } from "./DrawingPad";
 
 type Refusal = AnswerRejection | DrawingRejection | "late";
@@ -33,12 +33,14 @@ export function JobCard({
   serverNow,
   onAnswer,
   onSkip,
+  onWorry,
 }: {
   text: string;
   deadline: number;
   serverNow: () => number;
   onAnswer: (content: AnswerContent) => Promise<"ok" | Refusal>;
   onSkip: (report: ReportReason | null) => Promise<unknown>;
+  onWorry: () => Promise<unknown>;
 }) {
   // 글과 그림을 오가도 쓰던 것이 남는다.
   const [mode, setMode] = useState<"text" | "drawing">("text");
@@ -47,6 +49,7 @@ export function JobCard({
   const [error, setError] = useState<keyof typeof ERRORS | null>(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [worrying, setWorrying] = useState(false);
   const left = useSecondsLeft(deadline, serverNow);
   const over = left <= 0;
   const empty = mode === "text" ? !draft.trim() : strokes.length === 0;
@@ -65,11 +68,12 @@ export function JobCard({
     }
   }
 
-  async function skip(report: ReportReason | null) {
+  async function close(action: () => Promise<unknown>) {
     setReporting(false);
+    setWorrying(false);
     setBusy(true);
     try {
-      await onSkip(report);
+      await action();
     } catch {
       setError("failed");
     } finally {
@@ -158,18 +162,24 @@ export function JobCard({
         </p>
       </form>
       <div className="job-actions">
-        <button className="link" disabled={busy || over} onClick={() => void skip(null)}>
+        <button className="link" disabled={busy || over} onClick={() => void close(() => onSkip(null))}>
           다른 모델에게 넘기기
         </button>
         <button className="link" disabled={busy || over} onClick={() => setReporting(true)}>
           신고하고 넘기기
         </button>
+        <button className="link" disabled={busy || over} onClick={() => setWorrying(true)}>
+          질문자가 위험해 보여요
+        </button>
       </div>
+      {worrying && (
+        <WorryDialog onClose={() => setWorrying(false)} onConfirm={() => close(onWorry)} />
+      )}
       {reporting && (
         <ReportDialog
           title="이 질문을 신고할까요?"
           onClose={() => setReporting(false)}
-          onReport={(reason) => skip(reason)}
+          onReport={(reason) => close(() => onSkip(reason))}
         />
       )}
     </section>

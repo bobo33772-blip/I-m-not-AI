@@ -3,6 +3,7 @@
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
+import { withRetry } from "./retry";
 import { createSession } from "./session";
 
 /** 첫 안내를 보여 줄지 정하고, 시작하기를 누르면 회원을 만든다. */
@@ -15,7 +16,8 @@ export function useStart(session: string | null | undefined, state: object | nul
     start: async () => {
       setStarting(true);
       try {
-        await startMember({ session: createSession(), ageConfirmed: true });
+        const session = createSession();
+        return await withRetry(() => startMember({ session, ageConfirmed: true }));
       } finally {
         setStarting(false);
       }

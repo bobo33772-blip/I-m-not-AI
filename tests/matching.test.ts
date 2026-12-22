@@ -1,4 +1,5 @@
 // @vitest-environment edge-runtime
+import rateLimiter from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -23,6 +24,7 @@ afterEach(() => vi.useRealTimers());
 
 function setup() {
   const t = convexTest(schema, modules);
+  rateLimiter.register(t);
   let n = 0;
   /** 서버 함수를 부르고, 뒤이어 예약된 짝짓기까지 끝낸다. */
   const act = (async (...args: Parameters<typeof t.mutation>) => {
@@ -30,8 +32,15 @@ function setup() {
     await pass(0);
     return result;
   }) as unknown as typeof t.mutation;
-  async function person() {
+  /** ip를 주지 않으면 사람마다 다른 곳에서 접속한다. */
+  async function person(ip?: string) {
     const session = (++n).toString(16).padStart(64, "0");
+    const from = t.withRequestMetadata({ ip: ip ?? `203.0.113.${n}` });
+    const act = (async (...args: Parameters<typeof t.mutation>) => {
+      const result = await (from.mutation as (...a: unknown[]) => Promise<unknown>)(...args);
+      await pass(0);
+      return result;
+    }) as unknown as typeof t.mutation;
     await act(api.members.start, { session, ageConfirmed: true });
     const chat = async () => (await t.query(api.chat.state, { session }))!;
     const work = async () => (await t.query(api.work.state, { session }))!;
@@ -51,6 +60,8 @@ function setup() {
         }),
       skip: async (report: "욕설, 혐오" | null = null) =>
         act(api.work.skip, { session, assignmentId: (await work()).job!.id, report }),
+      worry: async () =>
+        act(api.work.worry, { session, assignmentId: (await work()).job!.id }),
       report: async () =>
         act(api.chat.reportAnswer, {
           session,
@@ -365,6 +376,53 @@ describe("신고", () => {
     expect((await a.work()).phase).toBe("available");
   });
 
+  it("같은 네트워크에서 여러 계정으로 신고해도 한 명으로 센다", async () => {
+    const { t, person, worker } = setup();
+    const a = await worker();
+    const fakes = [await person("198.51.100.7"), await person("198.51.100.7"), await person("198.51.100.7")];
+    // IPv6는 뒤쪽 주소를 바꿔도 같은 곳이다.
+    const v6 = [await person("2001:db8:1:2::1"), await person("2001:db8:1:2:9:9:9:9")];
+    for (const p of [...fakes, ...v6]) {
+      await p.ask("질문");
+      await a.answer("답");
+      await p.report();
+    }
+    expect((await a.work()).blockedUntil).toBeNull();
+    // 주소는 저장하지 않는다.
+    const saved = JSON.stringify(await t.run((ctx) => ctx.db.query("reports").take(9)));
+    expect(saved).not.toMatch(/198\.51|2001:db8/);
+  });
+
+  it("이의를 내면 운영자가 보고 풀어 준다. 푼 뒤에는 지난 신고를 세지 않는다", async () => {
+    const { t, person, worker } = setup();
+    const a = await worker();
+    const askers = [await person(), await person(), await person(), await person()];
+    for (const p of askers) {
+      await p.ask("질문");
+      await a.answer("멀쩡한 답");
+    }
+    for (const p of askers.slice(0, 3)) await p.report();
+    expect(await a.work()).toMatchObject({ phase: "off", appealed: false });
+    expect(await t.query(internal.admin.appeals, {})).toEqual([]);
+
+    await t.mutation(api.work.appeal, { session: a.session });
+    expect((await a.work()).appealed).toBe(true);
+    const [waiting] = await t.query(internal.admin.appeals, {});
+    expect(waiting).toMatchObject({ name: "상자1호", reports: [{ answer: "멀쩡한 답" }, {}, {}] });
+
+    await t.mutation(internal.admin.resolveAppeal, { memberId: waiting.memberId, accept: true });
+    expect(await a.work()).toMatchObject({ blockedUntil: null, appealed: false });
+    await askers[3].report();
+    expect((await a.work()).blockedUntil).toBeNull();
+  });
+
+  it("막히지 않은 사람은 이의를 낼 수 없다", async () => {
+    const { t, worker } = setup();
+    const a = await worker();
+    await t.mutation(api.work.appeal, { session: a.session });
+    expect((await a.work()).appealed).toBe(false);
+  });
+
   it("질문을 신고하면 넘어가고 질문자가 신고된다", async () => {
     const { t, person, worker } = setup();
     const [asker, a] = [await person(), await worker()];
@@ -373,6 +431,95 @@ describe("신고", () => {
     expect((await a.work()).job).toBeNull();
     const rows = await t.run((ctx) => ctx.db.query("reports").take(5));
     expect(rows).toMatchObject([{ kind: "question", reason: "욕설, 혐오" }]);
+  });
+});
+
+describe("위험해 보여요", () => {
+  it("질문을 닫고 환불하고, 다른 사람에게 넘기지 않는다. 신고로 남지 않는다", async () => {
+    const { t, person, worker } = setup();
+    const [asker, a, b] = [await person(), await worker(), await worker()];
+    await asker.ask("필터가 놓친 말");
+    await a.worry();
+    expect(await asker.chat()).toMatchObject({
+      credits: 3,
+      questions: [{ status: "worried", answer: null }],
+    });
+    expect(await a.work()).toMatchObject({ phase: "available", job: null, credits: 3 });
+    expect((await b.work()).job).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("reports").take(5))).toEqual([]);
+  });
+
+  it("계속 누르면 질문을 닫지 않고 다음 사람에게 넘긴다", async () => {
+    const { person, worker } = setup();
+    const troll = await worker();
+    const askers = [];
+    for (let i = 0; i < 6; i++) askers.push(await person());
+    for (const p of askers) {
+      await p.ask("멀쩡한 질문");
+      await troll.worry();
+    }
+    const statuses = await Promise.all(askers.map(async (p) => (await p.chat()).questions[0].status));
+    expect(statuses).toEqual([...Array(5).fill("worried"), "waiting"]);
+    const next = await worker();
+    expect((await next.work()).job?.text).toBe("멀쩡한 질문");
+  });
+
+  it("남이 맡은 질문에는 누를 수 없다", async () => {
+    const { t, person, worker } = setup();
+    const [asker, a, b] = [await person(), await worker(), await worker()];
+    await asker.ask("질문");
+    const assignmentId = (await a.work()).job!.id;
+    await t.mutation(api.work.worry, { session: b.session, assignmentId });
+    expect((await asker.chat()).questions[0].status).toBe("assigned");
+  });
+});
+
+describe("도배 막기", () => {
+  const start = (t: ReturnType<typeof setup>["t"], ip: string, i: number) =>
+    t
+      .withRequestMetadata({ ip })
+      .mutation(api.members.start, { session: `f${i}`.padStart(64, "0"), ageConfirmed: true });
+
+  // 제한을 셋으로 나눠 세서, 막히는 때가 조금 이를 수 있다.
+  it("한 네트워크에서 30명쯤 바로 들어오고, 그다음은 기다린다. 다른 곳은 상관없다", async () => {
+    const { t, pass } = setup();
+    const joined = [];
+    for (let i = 0; i < 60; i++) joined.push(await start(t, "198.51.100.7", i));
+    const count = joined.filter((r) => r === "ok").length;
+    expect(count).toBeGreaterThanOrEqual(20);
+    expect(count).toBeLessThanOrEqual(30);
+    expect(await start(t, "198.51.100.8", 31)).toBe("ok");
+    // 이미 들어온 사람은 막지 않는다.
+    expect(await start(t, "198.51.100.7", 0)).toBe("ok");
+    await pass(10 * 60 * 1000);
+    expect(await start(t, "198.51.100.7", 99)).toBe("ok");
+  });
+
+  it("한 사람이 연달아 3개까지 묻고, 막히면 크레딧을 쓰지 않는다", async () => {
+    const { t, person, pass } = setup();
+    const asker = await person();
+    for (let i = 0; i < 3; i++) {
+      await asker.ask("질문");
+      const questionId = (await asker.chat()).questions.at(-1)!.id;
+      await t.mutation(api.chat.cancel, { session: asker.session, questionId });
+    }
+    expect(await asker.ask("또")).toEqual({ ok: false, reason: "too_fast" });
+    expect((await asker.chat()).credits).toBe(3);
+    await pass(10 * 1000);
+    expect(await asker.ask("또")).toMatchObject({ ok: true });
+  });
+
+  it("한 네트워크에서 1분에 30개쯤 묻는다", async () => {
+    const { person } = setup();
+    const people = [];
+    for (let i = 0; i < 20; i++) people.push(await person("198.51.100.7"));
+    const results = [];
+    for (const p of people) for (let i = 0; i < 3; i++) results.push(await p.ask("도배"));
+    const count = results.filter((r) => r.ok).length;
+    expect(count).toBeGreaterThanOrEqual(20);
+    expect(count).toBeLessThanOrEqual(30);
+    expect(results.at(-1)).toEqual({ ok: false, reason: "too_fast" });
+    expect(await (await person()).ask("진짜 질문")).toMatchObject({ ok: true });
   });
 });
 

@@ -108,6 +108,10 @@ function Desk({
             onEarned(false);
             return work.skip(job.id, report);
           }}
+          onWorry={() => {
+            onEarned(false);
+            return work.worry(job.id);
+          }}
         />
       </>
     );
@@ -141,6 +145,7 @@ function Desk({
       failed={failed}
       onStart={() => void run(work.clockIn)}
       onEdit={() => setEditing(true)}
+      onAppeal={() => void run(work.appeal)}
     />
   );
 }
@@ -150,13 +155,15 @@ function Lobby({
   failed,
   onStart,
   onEdit,
+  onAppeal,
 }: {
   state: NonNullable<Work["state"]>;
   failed: boolean;
   onStart: () => void;
   onEdit: () => void;
+  onAppeal: () => void;
 }) {
-  const { model, phase, notice, blockedUntil } = state;
+  const { model, phase, notice, blockedUntil, appealed } = state;
   // 막힌 시각이 지났는지는 서버가 다시 확인한다. 화면은 들어올 때 한 번만 본다.
   const [openedAt] = useState(() => Date.now());
   const blocked = blockedUntil !== null && blockedUntil > openedAt;
@@ -178,6 +185,18 @@ function Lobby({
           </b>
           부터 다시 할 수 있습니다. 질문은 그대로 할 수 있습니다.
         </p>
+        {failed && (
+          <p className="error" role="alert">
+            보내지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+          </p>
+        )}
+        {appealed ? (
+          <p className="notice">이의 제기를 받았습니다. 운영자가 신고된 답변을 다시 봅니다.</p>
+        ) : (
+          <button className="btn" onClick={onAppeal}>
+            억울함다, 다시 봐 주세요
+          </button>
+        )}
       </div>
     );
   }

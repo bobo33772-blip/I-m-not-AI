@@ -65,6 +65,21 @@ export function screenAnswer(raw: string): AnswerRejection | null {
 }
 
 /**
+ * 몇 명이 신고했는지 센다. 한 사람이 여러 번 해도, 같은 네트워크에서 여러 계정으로 해도 한 명이다.
+ */
+export function countReporters(reports: { reporterId: string; network?: string }[]): number {
+  const seen = new Set<string>();
+  let people = 0;
+  for (const { reporterId, network } of reports) {
+    const known = seen.has(reporterId) || (network !== undefined && seen.has(network));
+    seen.add(reporterId);
+    if (network !== undefined) seen.add(network);
+    if (!known) people += 1;
+  }
+  return people;
+}
+
+/**
  * 7일 동안 신고한 사람 수에 따라 답변을 막는 시간. 숫자가 막 바뀌었을 때만 부른다.
  * 4명째에는 이미 걸린 제한을 늘리지 않는다.
  */

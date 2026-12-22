@@ -679,8 +679,9 @@ legend {
 }
 .job-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
 }
 .job-actions .link {
   min-height: 44px;

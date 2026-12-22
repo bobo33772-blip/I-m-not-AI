@@ -32,6 +32,8 @@ export function useWork() {
   const signal = useMutation(api.work.signal);
   const answer = useMutation(api.work.answer);
   const skip = useMutation(api.work.skip);
+  const worry = useMutation(api.work.worry);
+  const appeal = useMutation(api.work.appeal);
 
   // 기기 시계가 틀려도 남은 시간이 맞게, 서버 시각과의 차이를 들고 있는다.
   const clockGap = useRef(0);
@@ -97,6 +99,8 @@ export function useWork() {
       answer({ session: need(), assignmentId, content }),
     skip: (assignmentId: Id<"assignments">, report: ReportReason | null) =>
       skip({ session: need(), assignmentId, report }),
+    worry: (assignmentId: Id<"assignments">) => worry({ session: need(), assignmentId }),
+    appeal: () => appeal({ session: need() }),
   };
 }
 

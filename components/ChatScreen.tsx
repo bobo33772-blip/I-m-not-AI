@@ -2,7 +2,7 @@
 
 import { useConvexConnectionState } from "convex/react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NAMELESS } from "@/lib/model";
 import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
 import { checkText, type PiiKind } from "@/lib/safety";
@@ -15,7 +15,7 @@ import { ModelCard } from "./ModelCard";
 
 const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
 
-type Notice = "crisis" | "banned" | "failed" | null;
+type Notice = "crisis" | "banned" | "too_fast" | "failed" | null;
 
 export function ChatScreen() {
   const chat = useChat();
@@ -66,7 +66,8 @@ export function ChatScreen() {
         setNotice("crisis");
         break;
       case "banned":
-        setNotice("banned");
+      case "too_fast":
+        setNotice(result.reason);
         break;
       case "no_credit":
         setCreditOpen(true);
@@ -116,7 +117,11 @@ export function ChatScreen() {
             ))}
           </ol>
         )}
-        {notice === "crisis" && <CrisisCard onClose={() => setNotice(null)} />}
+        {notice === "crisis" && (
+          <CrisisCard onClose={() => setNotice(null)}>
+            이 질문은 다른 사용자에게 보내지 않았고, 크레딧도 쓰지 않았습니다.
+          </CrisisCard>
+        )}
         <div ref={endRef} />
       </main>
 
@@ -130,6 +135,11 @@ export function ChatScreen() {
         {notice === "banned" && (
           <p className="error" role="alert">
             욕설, 혐오, 성적인 표현이 있어서 보내지 않았습니다. 고쳐서 다시 보내 주세요.
+          </p>
+        )}
+        {notice === "too_fast" && (
+          <p className="error" role="alert">
+            질문이 너무 빨리 왔습니다. 잠시 뒤에 다시 보내 주세요. 크레딧은 쓰지 않았습니다.
           </p>
         )}
         {notice === "failed" && (
@@ -250,6 +260,11 @@ function Turn({
       {status === "cancelled" && (
         <p className="closed">질문을 취소했습니다. 크레딧 1개를 돌려드렸습니다.</p>
       )}
+      {status === "worried" && (
+        <CrisisCard>
+          질문을 읽은 사람이 걱정된다고 해서 답 대신 이 안내를 보여 드립니다. 크레딧 1개는 돌려드렸습니다.
+        </CrisisCard>
+      )}
       {status === "expired" && (
         <p className="closed">상자 안에 아무도 없었습니다. 크레딧 1개를 돌려드렸습니다.</p>
       )}
@@ -257,13 +272,12 @@ function Turn({
   );
 }
 
-function CrisisCard({ onClose }: { onClose: () => void }) {
+function CrisisCard({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
   return (
     <section className="crisis" role="alert">
       <h2>지금 많이 힘드신가요?</h2>
       <p>
-        이 질문은 다른 사용자에게 보내지 않았고, 크레딧도 쓰지 않았습니다. 아래 번호에서 24시간 전문 상담사와
-        이야기할 수 있습니다.
+        {children} 아래 번호에서 24시간 전문 상담사와 이야기할 수 있습니다.
       </p>
       <a href="tel:109">
         <b>109</b> 자살예방 상담전화
@@ -272,9 +286,11 @@ function CrisisCard({ onClose }: { onClose: () => void }) {
         <b>1577-0199</b> 정신건강 위기상담전화
       </a>
       <p className="small">당장 위험하면 119나 112에 전화하세요.</p>
-      <button className="link" onClick={onClose}>
-        닫기
-      </button>
+      {onClose && (
+        <button className="link" onClick={onClose}>
+          닫기
+        </button>
+      )}
     </section>
   );
 }

@@ -8,11 +8,13 @@
  * @module
  */
 
+import type * as admin from "../admin.js";
 import type * as chat from "../chat.js";
 import type * as crons from "../crons.js";
 import type * as maintenance from "../maintenance.js";
 import type * as members from "../members.js";
 import type * as model_credits from "../model/credits.js";
+import type * as model_limits from "../model/limits.js";
 import type * as model_matching from "../model/matching.js";
 import type * as model_reports from "../model/reports.js";
 import type * as model_session from "../model/session.js";
@@ -25,11 +27,13 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  admin: typeof admin;
   chat: typeof chat;
   crons: typeof crons;
   maintenance: typeof maintenance;
   members: typeof members;
   "model/credits": typeof model_credits;
+  "model/limits": typeof model_limits;
   "model/matching": typeof model_matching;
   "model/reports": typeof model_reports;
   "model/session": typeof model_session;
@@ -62,4 +66,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+};

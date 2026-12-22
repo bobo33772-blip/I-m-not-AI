@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { withRetry } from "./retry";
 import type { ReportReason } from "./rules";
 import { useSession } from "./session";
 import { useStart } from "./useStart";
@@ -27,7 +28,7 @@ export function useChat() {
     questions: state?.questions ?? [],
     ask: (text: string, piiConfirmed: boolean) => {
       if (!session) throw new Error("먼저 시작하기를 눌러 주세요.");
-      return askMutation({ session, text, piiConfirmed });
+      return withRetry(() => askMutation({ session, text, piiConfirmed }));
     },
     cancel: async (questionId: Id<"questions">) => {
       if (session) await cancelMutation({ session, questionId });

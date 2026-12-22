@@ -5,7 +5,8 @@ import { LEAVE_GRACE_MS, screenAnswer } from "../lib/rules";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
-import { addCredits } from "./model/credits";
+import { addCredits, closeWithRefund } from "./model/credits";
+import { mayWorry } from "./model/limits";
 import { endShift, findSignal, findWaiter, makeAvailable, matchAll, release } from "./model/matching";
 import { fileReport } from "./model/reports";
 import { findMember, requireMember } from "./model/session";
@@ -20,6 +21,7 @@ export const state = query({
       credits: v.number(),
       model: v.union(model, v.null()),
       blockedUntil: v.union(v.number(), v.null()),
+      appealed: v.boolean(),
       phase: v.union(
         v.literal("off"),
         v.literal("available"),
@@ -50,6 +52,7 @@ export const state = query({
       credits: member.credits,
       model: member.model ?? null,
       blockedUntil: member.blockedUntil ?? null,
+      appealed: member.appealedAt !== undefined,
       phase: waiter?.state ?? ("off" as const),
       notice: waiter?.notice ?? null,
       job:
@@ -66,6 +69,7 @@ export const saveModel = mutation({
     v.null(),
     v.literal("name_too_long"),
     v.literal("name_banned"),
+    v.literal("name_taken"),
     v.literal("strengths"),
   ),
   handler: async (ctx, { session, model }) => {
@@ -283,6 +287,42 @@ export const skip = mutation({
     }
     await release(ctx, assignment, "skipped");
     await makeAvailable(ctx, waiter._id);
+    return null;
+  },
+});
+
+/**
+ * 답변자가 질문자를 걱정한다. 필터가 놓친 자해 신호를 사람이 잡는 길이다.
+ * 질문을 닫고 환불하고, 질문자에게 상담 번호를 보여 준다. 신고로 세지 않는다.
+ * 너무 자주 누르면 닫지 않고 다음 사람에게 넘긴다. 정말 위험하면 그 사람이 누를 수 있다.
+ */
+export const worry = mutation({
+  args: { session: v.string(), assignmentId: v.id("assignments") },
+  returns: v.null(),
+  handler: async (ctx, { session, assignmentId }) => {
+    const job = await currentJob(ctx, session, assignmentId);
+    if (!job) return null;
+    if (await mayWorry(ctx)) {
+      await ctx.db.patch("assignments", assignmentId, { outcome: "worried" });
+      const question = await ctx.db.get("questions", job.assignment.questionId);
+      if (question) await closeWithRefund(ctx, question, "worried");
+    } else {
+      await release(ctx, job.assignment, "skipped");
+    }
+    await makeAvailable(ctx, job.waiter._id);
+    return null;
+  },
+});
+
+/** 신고로 막힌 사람이 다시 봐 달라고 한다. 운영자가 admin.appeals에서 본다. */
+export const appeal = mutation({
+  args: { session: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { session }) => {
+    const member = await requireMember(ctx, session);
+    if ((member.blockedUntil ?? 0) > Date.now() && member.appealedAt === undefined) {
+      await ctx.db.patch("members", member._id, { appealedAt: Date.now() });
+    }
     return null;
   },
 });

@@ -7,14 +7,14 @@ import type { PiiKind } from "@/lib/safety";
 import { BoxMascot } from "./BoxMascot";
 import { Modal } from "./Modal";
 
-export function WelcomeDialog({ onStart }: { onStart: () => Promise<unknown> }) {
+export function WelcomeDialog({ onStart }: { onStart: () => Promise<"ok" | "busy"> }) {
   const [adult, setAdult] = useState(false);
-  const [state, setState] = useState<"idle" | "starting" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "starting" | "busy" | "failed">("idle");
 
   async function start() {
     setState("starting");
     try {
-      await onStart();
+      if ((await onStart()) === "busy") setState("busy");
     } catch {
       setState("failed");
     }
@@ -35,6 +35,12 @@ export function WelcomeDialog({ onStart }: { onStart: () => Promise<unknown> }) 
       {state === "failed" && (
         <p className="error" role="alert">
           시작하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+        </p>
+      )}
+      {state === "busy" && (
+        <p className="error" role="alert">
+          같은 인터넷에서 새로 들어온 사람이 많습니다. 몇 분 뒤에 다시 누르거나, 와이파이를 끄고 눌러
+          주세요.
         </p>
       )}
       <button
@@ -134,6 +140,29 @@ export function ReportDialog({
         onClick={() => void report()}
       >
         신고하기
+      </button>
+      <button className="btn quiet" onClick={onClose}>
+        취소
+      </button>
+    </Modal>
+  );
+}
+
+export function WorryDialog({
+  onClose,
+  onConfirm,
+}: {
+  onClose: () => void;
+  onConfirm: () => Promise<unknown>;
+}) {
+  return (
+    <Modal title="질문자가 걱정되나요?" onClose={onClose}>
+      <p>
+        죽고 싶다거나 자신을 해치려는 말로 읽히면 눌러 주세요. 답 대신 상담 전화번호가 질문자에게 바로 뜹니다.
+        신고로 남지 않고, 누가 눌렀는지도 알리지 않습니다.
+      </p>
+      <button className="btn primary" onClick={() => void onConfirm()}>
+        상담 번호 보여 주기
       </button>
       <button className="btn quiet" onClick={onClose}>
         취소

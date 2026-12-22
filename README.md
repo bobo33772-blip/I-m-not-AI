@@ -9,7 +9,7 @@ AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 
 | [docs/PLAN.md](docs/PLAN.md) | 기획, 화면, 데이터 모델, 배정 방식, 구현 순서 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 무엇을 왜 골랐는지, 누가 정했는지 |
 | [docs/LEGAL.md](docs/LEGAL.md) | 아이디어 출처와 법적 검토 |
-| [docs/REVIEW.md](docs/REVIEW.md) | 3단계까지 점검한 결과와 고칠 순서 |
+| [docs/REVIEW.md](docs/REVIEW.md) | 3단계까지 점검한 결과, 고친 결과, 남은 문제 |
 
 ## 진행 상황
 
@@ -20,6 +20,7 @@ AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 
 - [x] Convex 계정에 프로젝트 연결 (개발용 서버)
 - [x] 2. 질문 배정 + 텍스트 답변
 - [x] 3. 그림 답변
+- [x] 점검에서 찾은 취약점 1~5 고치기
 - [ ] 4. 랭킹 + 설정
 - [ ] 5. 공개 준비, 배포
 
@@ -55,15 +56,30 @@ npm run dev
 
 검사는 `npm test`, `npm run typecheck`, `npm run lint`로 한다.
 
+## 운영
+
+답변이 막힌 사람의 이의 제기를 본다.
+
+```bash
+npx convex run admin:appeals
+```
+
+받아들여 풀어 준다. `memberId`는 위 결과에 나온 값으로 바꾼다. 받아들이지 않으면 `accept`를 `false`로 쓴다.
+
+```bash
+npx convex run admin:resolveAppeal '{"memberId": "...", "accept": true}'
+```
+
 ## 코드 구조
 
 | 위치 | 역할 |
 |---|---|
 | `lib/safety.ts` | 욕설, 개인정보, 자해 키워드 검사. 화면과 서버가 같이 쓴다 |
+| `lib/network.ts`, `convex/model/limits.ts` | 네트워크 구분과 속도 제한 |
 | `lib/rules.ts` | 크레딧 수, 글자 수, 제한 시간, 질문과 답변 검사, 신고 기준 |
 | `lib/drawing.ts` | 그림의 색, 굵기, 크기 제한과 그리는 함수 |
 | `lib/model.ts` | 모델 이름과 강점 규칙 |
 | `lib/session.ts`, `lib/useChat.ts`, `lib/useWork.ts` | 익명 세션, 질문자와 답변자 화면의 서버 호출 |
-| `convex/` | 데이터 모델과 서버 함수. 크레딧은 여기서만 바뀐다. 배정은 `convex/model/matching.ts` |
+| `convex/` | 데이터 모델과 서버 함수. 크레딧은 여기서만 바뀐다. 배정은 `convex/model/matching.ts`, 운영자용 함수는 `convex/admin.ts` |
 | `components/` | 화면 |
 | `tests/` | 규칙, 입력 검사, 서버 함수 테스트 |

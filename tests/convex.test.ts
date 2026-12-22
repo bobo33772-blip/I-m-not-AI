@@ -1,4 +1,5 @@
 // @vitest-environment edge-runtime
+import rateLimiter from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -14,6 +15,7 @@ afterEach(() => vi.useRealTimers());
 
 async function setup() {
   const t = convexTest(schema, modules);
+  rateLimiter.register(t);
   for (const session of [A, B]) await t.mutation(api.members.start, { session, ageConfirmed: true });
   const ask = (text: string, session = A, piiConfirmed = false) =>
     t.mutation(api.chat.ask, { session, text, piiConfirmed });
@@ -24,6 +26,7 @@ async function setup() {
 describe("세션", () => {
   it("시작 전에는 상태가 없고 질문할 수 없다", async () => {
     const t = convexTest(schema, modules);
+  rateLimiter.register(t);
     expect(await t.query(api.chat.state, { session: A })).toBeNull();
     await expect(t.mutation(api.chat.ask, { session: A, text: "안녕", piiConfirmed: false })).rejects.toThrow();
   });

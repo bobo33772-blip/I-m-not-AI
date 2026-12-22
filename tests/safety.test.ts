@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { screenAnswer } from "../lib/rules";
 import { checkText, hasContact } from "../lib/safety";
+import samples from "./safety-samples.json";
 
 describe("자해 키워드", () => {
   it.each(["죽고 싶어", "요즘 살기 싫다", "자 살 하는 법", "자해했어", "자.살", "친구가 자해를 해요", "그냥 사라지고 싶어"])("%s", (t) =>
@@ -46,4 +48,16 @@ describe("연락처", () => {
     "라인 타고 쭉 가",
     "오픈하는 채팅방 말고",
   ])("통과한다: %s", (text) => expect(hasContact(text)).toBe(false));
+});
+
+// 필터를 고칠 때 전에 잡던 말을 놓치거나 멀쩡한 말을 막지 않는지 본다.
+describe("모아 둔 문장", () => {
+  it("자해 신호를 잡는다", () =>
+    expect(samples.crisis.filter((t) => !checkText(t).crisis)).toEqual([]));
+  it("욕설, 혐오, 성적인 말을 막는다", () =>
+    expect(samples.banned.filter((t) => !checkText(t).banned)).toEqual([]));
+  it("답변의 연락처를 막는다", () =>
+    expect(samples.contact.filter((t) => screenAnswer(t) !== "contact")).toEqual([]));
+  it("멀쩡한 말은 통과한다", () =>
+    expect(samples.fine.filter((t) => checkText(t).crisis || checkText(t).banned)).toEqual([]));
 });

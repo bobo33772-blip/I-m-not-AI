@@ -22,7 +22,7 @@ export async function addCredits(
 export async function closeWithRefund(
   ctx: MutationCtx,
   question: Doc<"questions">,
-  status: "cancelled" | "expired",
+  status: "cancelled" | "expired" | "worried",
 ) {
   if (question.status !== "waiting" && question.status !== "assigned") return;
   await ctx.db.patch("questions", question._id, { status, assignmentId: undefined });
