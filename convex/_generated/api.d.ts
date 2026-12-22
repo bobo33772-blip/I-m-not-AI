@@ -17,7 +17,10 @@ import type * as model_credits from "../model/credits.js";
 import type * as model_limits from "../model/limits.js";
 import type * as model_matching from "../model/matching.js";
 import type * as model_reports from "../model/reports.js";
+import type * as model_scores from "../model/scores.js";
 import type * as model_session from "../model/session.js";
+import type * as ranking from "../ranking.js";
+import type * as transfer from "../transfer.js";
 import type * as work from "../work.js";
 
 import type {
@@ -36,7 +39,10 @@ declare const fullApi: ApiFromModules<{
   "model/limits": typeof model_limits;
   "model/matching": typeof model_matching;
   "model/reports": typeof model_reports;
+  "model/scores": typeof model_scores;
   "model/session": typeof model_session;
+  ranking: typeof ranking;
+  transfer: typeof transfer;
   work: typeof work;
 }>;
 

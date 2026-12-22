@@ -1,17 +1,19 @@
 "use client";
 
 import { useConvexConnectionState } from "convex/react";
-import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ring, useAlerts } from "@/lib/alerts";
 import { NAMELESS } from "@/lib/model";
 import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
 import { checkText, type PiiKind } from "@/lib/safety";
 import { useChat, type ChatQuestion } from "@/lib/useChat";
 import type { Id } from "@/convex/_generated/dataModel";
 import { BoxMascot } from "./BoxMascot";
+import { AnswerCardDialog } from "./CardDialog";
 import { CreditDialog, PiiDialog, ReportDialog, WelcomeDialog } from "./dialogs";
 import { DrawingView } from "./DrawingView";
 import { ModelCard } from "./ModelCard";
+import { TopBar } from "./TopBar";
 
 const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
 
@@ -24,6 +26,7 @@ export function ChatScreen() {
   const [creditOpen, setCreditOpen] = useState(false);
   const [pii, setPii] = useState<PiiKind[] | null>(null);
   const [reporting, setReporting] = useState<Id<"questions"> | null>(null);
+  const [sharing, setSharing] = useState<AnsweredQuestion | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
@@ -32,6 +35,8 @@ export function ChatScreen() {
   useEffect(() => {
     if (chat.questions.length > 0 || notice) endRef.current?.scrollIntoView({ block: "end" });
   }, [chat.questions.length, answered, notice]);
+  useAlerts();
+  useAnswerAlert(chat.ready ? answered : null);
 
   async function send(piiConfirmed = false) {
     // 상담 번호는 서버를 기다리지 않고 바로 보여 준다. 이 글은 서버로 보내지도 않는다.
@@ -83,8 +88,7 @@ export function ChatScreen() {
 
   return (
     <div className="screen">
-      <header className="top">
-        <h1 className="brand">내 AI임다</h1>
+      <TopBar title="내 AI임다">
         <button
           className="credits"
           disabled={!chat.ready}
@@ -93,10 +97,7 @@ export function ChatScreen() {
         >
           크레딧 <b>{chat.ready ? credits : "·"}</b>
         </button>
-        <Link className="switch" href="/work">
-          AI로 일하기
-        </Link>
-      </header>
+      </TopBar>
 
       <main className={empty ? "log empty" : "log"}>
         {empty ? (
@@ -113,6 +114,8 @@ export function ChatScreen() {
                 question={q}
                 onCancel={() => void chat.cancel(q.id)}
                 onReport={() => setReporting(q.id)}
+                onLaugh={() => chat.laugh(q.id)}
+                onShare={setSharing}
               />
             ))}
           </ol>
@@ -191,6 +194,7 @@ export function ChatScreen() {
           }}
         />
       )}
+      {sharing && <AnswerCardDialog question={sharing} onClose={() => setSharing(null)} />}
       {pii && (
         <PiiDialog
           kinds={pii}
@@ -211,14 +215,41 @@ function ConnectionHint() {
   return isWebSocketConnected ? PRIVACY_HINT : "서버에 연결하는 중입니다. 연결되면 보냅니다.";
 }
 
+/** 다른 창을 보는 사이 답이 오면 소리와 탭 제목으로 알린다. */
+function useAnswerAlert(answered: number | null) {
+  const before = useRef<number | null>(null);
+  useEffect(() => {
+    const arrived = before.current !== null && answered !== null && answered > before.current;
+    before.current = answered;
+    if (!arrived || document.visibilityState === "visible") return;
+    ring();
+    const title = document.title;
+    document.title = "답변 도착! | 내 AI임다";
+    const restore = () => {
+      document.title = title;
+      document.removeEventListener("visibilitychange", restore);
+    };
+    document.addEventListener("visibilitychange", restore);
+    return restore;
+  }, [answered]);
+}
+
+type AnsweredQuestion = ChatQuestion & {
+  answer: Exclude<ChatQuestion["answer"], null | "reported">;
+};
+
 function Turn({
   question,
   onCancel,
   onReport,
+  onLaugh,
+  onShare,
 }: {
   question: ChatQuestion;
   onCancel: () => void;
   onReport: () => void;
+  onLaugh: () => Promise<unknown>;
+  onShare: (question: AnsweredQuestion) => void;
 }) {
   const { answer, status } = question;
   return (
@@ -251,9 +282,15 @@ function Turn({
             ) : (
               <p className="answer">{answer.text}</p>
             )}
-            <button className="link small" onClick={onReport}>
-              신고
-            </button>
+            <div className="answer-actions">
+              <LaughButton laughed={answer.laughed} onLaugh={onLaugh} />
+              <button className="chip" onClick={() => onShare({ ...question, answer })}>
+                카드 만들기
+              </button>
+              <button className="link small" onClick={onReport}>
+                신고
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -269,6 +306,24 @@ function Turn({
         <p className="closed">상자 안에 아무도 없었습니다. 크레딧 1개를 돌려드렸습니다.</p>
       )}
     </li>
+  );
+}
+
+function LaughButton({ laughed, onLaugh }: { laughed: boolean; onLaugh: () => Promise<unknown> }) {
+  const [sent, setSent] = useState(false);
+  const on = laughed || sent;
+  return (
+    <button
+      className="chip"
+      aria-pressed={on}
+      onClick={() => {
+        if (on) return;
+        setSent(true);
+        onLaugh().catch(() => setSent(false));
+      }}
+    >
+      웃겼슴다
+    </button>
   );
 }
 

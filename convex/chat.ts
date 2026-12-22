@@ -6,6 +6,7 @@ import { addCredits, closeWithRefund } from "./model/credits";
 import { mayAsk } from "./model/limits";
 import { enqueue, withdraw } from "./model/matching";
 import { fileReport } from "./model/reports";
+import { addLaugh } from "./model/scores";
 import { findMember, requireMember } from "./model/session";
 import { model, questionStatus, reportReason, stroke } from "./schema";
 
@@ -28,7 +29,7 @@ export const state = query({
           answer: v.union(
             v.null(),
             v.literal("reported"),
-            v.object({ text: v.union(v.string(), v.null()), model }),
+            v.object({ text: v.union(v.string(), v.null()), model, laughed: v.boolean() }),
           ),
         }),
       ),
@@ -47,7 +48,7 @@ export const state = query({
         const found = q.answerId ? await ctx.db.get("answers", q.answerId) : null;
         const answer = found?.reported
           ? ("reported" as const)
-          : found && { text: found.text, model: found.model };
+          : found && { text: found.text, model: found.model, laughed: found.laughed ?? false };
         return { id: q._id, text: q.text, status: q.status, answer };
       }),
     );
@@ -148,6 +149,22 @@ export const reportAnswer = mutation({
       kind: "answer",
       reason,
     });
+    return null;
+  },
+});
+
+/** 받은 답이 웃겼다. 답변자에게는 횟수만 알리고 어느 질문인지는 알리지 않는다. */
+export const laugh = mutation({
+  args: { session: v.string(), questionId: v.id("questions") },
+  returns: v.null(),
+  handler: async (ctx, { session, questionId }) => {
+    const member = await requireMember(ctx, session);
+    const question = await ctx.db.get("questions", questionId);
+    if (!question || question.askerId !== member._id) throw new Error("질문을 찾을 수 없습니다.");
+    const answer = question.answerId && (await ctx.db.get("answers", question.answerId));
+    if (!answer || answer.reported || answer.laughed) return null;
+    await ctx.db.patch("answers", answer._id, { laughed: true });
+    await addLaugh(ctx, answer.memberId, member._id);
     return null;
   },
 });

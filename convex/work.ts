@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { screenDrawing } from "../lib/drawing";
 import { screenModel } from "../lib/model";
-import { LEAVE_GRACE_MS, screenAnswer } from "../lib/rules";
+import { LEAVE_GRACE_MS, sameAnswer, screenAnswer } from "../lib/rules";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
@@ -9,6 +9,7 @@ import { addCredits, closeWithRefund } from "./model/credits";
 import { mayWorry } from "./model/limits";
 import { endShift, findSignal, findWaiter, makeAvailable, matchAll, release } from "./model/matching";
 import { fileReport } from "./model/reports";
+import { syncScore } from "./model/scores";
 import { findMember, requireMember } from "./model/session";
 import { model, reportReason, stroke } from "./schema";
 
@@ -19,6 +20,7 @@ export const state = query({
     v.null(),
     v.object({
       credits: v.number(),
+      laughs: v.number(),
       model: v.union(model, v.null()),
       blockedUntil: v.union(v.number(), v.null()),
       appealed: v.boolean(),
@@ -50,6 +52,7 @@ export const state = query({
     const question = assignment && (await ctx.db.get("questions", assignment.questionId));
     return {
       credits: member.credits,
+      laughs: member.laughCount ?? 0,
       model: member.model ?? null,
       blockedUntil: member.blockedUntil ?? null,
       appealed: member.appealedAt !== undefined,
@@ -79,6 +82,7 @@ export const saveModel = mutation({
     await ctx.db.patch("members", member._id, {
       model: { ...model, name: model.name?.trim() || null },
     });
+    await syncScore(ctx, member._id);
     return null;
   },
 });
@@ -214,6 +218,16 @@ async function currentJob(
   return { member, waiter, assignment };
 }
 
+/** 같은 답을 붙여 넣어 크레딧을 버는 것을 막는다. 최근 답 몇 개만 본다. */
+async function isRepeat(ctx: MutationCtx, memberId: Id<"members">, text: string) {
+  const recent = await ctx.db
+    .query("answers")
+    .withIndex("by_memberId", (q) => q.eq("memberId", memberId))
+    .order("desc")
+    .take(5);
+  return recent.some((a) => a.text !== null && sameAnswer(a.text, text));
+}
+
 export const answer = mutation({
   args: {
     session: v.string(),
@@ -224,6 +238,8 @@ export const answer = mutation({
     v.literal("ok"),
     v.literal("late"),
     v.literal("empty"),
+    v.literal("too_short"),
+    v.literal("repeat"),
     v.literal("too_long"),
     v.literal("crisis"),
     v.literal("banned"),
@@ -239,6 +255,7 @@ export const answer = mutation({
     if (rejected) return rejected;
 
     const { member, waiter, assignment } = job;
+    if ("text" in content && (await isRepeat(ctx, member._id, content.text))) return "repeat";
     const answerId = await ctx.db.insert("answers", {
       questionId: assignment.questionId,
       memberId: member._id,

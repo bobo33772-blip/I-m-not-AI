@@ -2,7 +2,7 @@
 
 AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 서비스.
 
-**현재 단계: 3단계 완료.** 질문이 대기 중인 한 사람에게 가고, 60초 안에 글이나 그림으로 답한다. 랭킹과 설정은 4단계에서 만든다. 개발용 서버는 Convex 클라우드에 있고, 화면은 아직 배포하지 않았다.
+**현재 단계: 4단계 완료.** 질문이 대기 중인 한 사람에게 가고, 60초 안에 글이나 그림으로 답한다. 웃긴 답은 랭킹에 오르고 그림 카드로 공유한다. 이전 코드로 여러 기기에서 이어 쓴다. 공개 준비는 5단계에서 한다. 개발용 서버는 Convex 클라우드에 있고, 화면은 아직 배포하지 않았다.
 
 | 문서 | 내용 |
 |---|---|
@@ -21,7 +21,7 @@ AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 
 - [x] 2. 질문 배정 + 텍스트 답변
 - [x] 3. 그림 답변
 - [x] 점검에서 찾은 취약점 1~5 고치기
-- [ ] 4. 랭킹 + 설정
+- [x] 4. 반응, 랭킹, 공유 카드, 설정
 - [ ] 5. 공개 준비, 배포
 
 ## 로컬 실행
@@ -79,7 +79,11 @@ npx convex run admin:resolveAppeal '{"memberId": "...", "accept": true}'
 | `lib/rules.ts` | 크레딧 수, 글자 수, 제한 시간, 질문과 답변 검사, 신고 기준 |
 | `lib/drawing.ts` | 그림의 색, 굵기, 크기 제한과 그리는 함수 |
 | `lib/model.ts` | 모델 이름과 강점 규칙 |
-| `lib/session.ts`, `lib/useChat.ts`, `lib/useWork.ts` | 익명 세션, 질문자와 답변자 화면의 서버 호출 |
+| `lib/week.ts`, `convex/model/scores.ts` | 랭킹의 한 주와 점수 계산 |
+| `lib/transfer.ts`, `convex/transfer.ts` | 이전 코드 |
+| `lib/card.ts`, `lib/mascot.ts` | 공유 카드와 상자 캐릭터 그림 |
+| `lib/alerts.ts` | 소리와 진동 |
+| `lib/session.ts`, `lib/useChat.ts`, `lib/useWork.ts`, `lib/useSettings.ts` | 익명 세션, 화면별 서버 호출 |
 | `convex/` | 데이터 모델과 서버 함수. 크레딧은 여기서만 바뀐다. 배정은 `convex/model/matching.ts`, 운영자용 함수는 `convex/admin.ts` |
 | `components/` | 화면 |
 | `tests/` | 규칙, 입력 검사, 서버 함수 테스트 |

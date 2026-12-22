@@ -17,6 +17,7 @@ export function useChat() {
   const askMutation = useMutation(api.chat.ask);
   const cancelMutation = useMutation(api.chat.cancel);
   const reportMutation = useMutation(api.chat.reportAnswer);
+  const laughMutation = useMutation(api.chat.laugh);
   const { needsWelcome, start } = useStart(session, state);
 
   return {
@@ -32,6 +33,9 @@ export function useChat() {
     },
     cancel: async (questionId: Id<"questions">) => {
       if (session) await cancelMutation({ session, questionId });
+    },
+    laugh: async (questionId: Id<"questions">) => {
+      if (session) await withRetry(() => laughMutation({ session, questionId }));
     },
     report: async (questionId: Id<"questions">, reason: ReportReason) => {
       if (session) await reportMutation({ session, questionId, reason });

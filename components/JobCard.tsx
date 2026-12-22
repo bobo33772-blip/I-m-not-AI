@@ -12,10 +12,12 @@ import type { AnswerContent } from "@/lib/useWork";
 import { ReportDialog, WorryDialog } from "./dialogs";
 import { DrawingPad } from "./DrawingPad";
 
-type Refusal = AnswerRejection | DrawingRejection | "late";
+type Refusal = AnswerRejection | DrawingRejection | "repeat" | "late";
 
 const ERRORS: Record<Refusal | "failed", string> = {
   empty: "답이 비어 있습니다.",
+  too_short: "두 글자 이상 써 주세요. ㅋㅋ나 문장 부호만으로는 보낼 수 없습니다.",
+  repeat: "조금 전에 보낸 답과 같습니다. 다르게 써 주세요.",
   too_long: `답은 ${MAX_ANSWER_LENGTH}자까지 쓸 수 있습니다.`,
   banned: "욕설, 혐오, 성적인 표현이 있어서 보내지 않았습니다. 고쳐서 다시 보내 주세요.",
   contact: "전화번호, 이메일, 링크, 메신저 아이디는 보낼 수 없습니다. 빼고 다시 보내 주세요.",

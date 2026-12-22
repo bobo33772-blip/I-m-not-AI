@@ -95,15 +95,15 @@ input {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
+  min-height: 60px;
+  padding: 8px 16px;
 }
 .brand {
   margin-right: auto;
   font: 700 30px/1 var(--hand);
   white-space: nowrap;
 }
-.credits,
-.switch {
+.credits {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -112,8 +112,6 @@ input {
   border-radius: 6px;
   font-size: 15px;
   white-space: nowrap;
-}
-.credits {
   border: 0;
   background: none;
   cursor: pointer;
@@ -123,11 +121,28 @@ input {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
-.switch {
-  background: var(--box);
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 2px solid var(--ink);
+}
+.tabs a {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 6px 6px 0 0;
   color: var(--ink);
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
+}
+.tabs a[aria-current] {
+  background: var(--box);
+  font-weight: 700;
 }
 .log {
   flex: 1;
@@ -391,6 +406,21 @@ input {
   background: var(--paper);
   white-space: pre-wrap;
 }
+.answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.answer-actions .chip {
+  padding: 0 14px;
+  font-size: 15px;
+}
+.answer-actions .link {
+  min-height: 44px;
+  margin-left: auto;
+}
 .model-name {
   font: 700 22px/1.2 var(--hand);
 }
@@ -419,6 +449,11 @@ input {
   display: flex;
   flex-direction: column;
   padding: 8px 16px max(24px, env(safe-area-inset-bottom));
+}
+.laughed:not(:empty) {
+  padding-bottom: 8px;
+  text-align: center;
+  font: 700 26px/1.25 var(--hand);
 }
 .earned:not(:empty) {
   padding-bottom: 8px;
@@ -691,7 +726,135 @@ legend {
   cursor: not-allowed;
 }
 
+/* 랭킹 */
+.ranking,
+.settings {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding-top: 12px;
+}
+.ranking .lobby {
+  padding-top: 32px;
+}
+.ranks {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.ranks > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 12px 8px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.ranks > li.mine {
+  border-color: var(--ink);
+}
+.rank {
+  font: 700 36px/1 var(--hand);
+  text-align: center;
+}
+.laughs {
+  text-align: right;
+  white-space: nowrap;
+}
+.laughs b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.me {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 설정 */
+.settings {
+  gap: 36px;
+}
+.settings section {
+  display: grid;
+  gap: 12px;
+}
+.settings h2 {
+  font: 700 28px/1.2 var(--hand);
+}
+.settings .model {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+.name-field .error {
+  padding-bottom: 0;
+}
+.name-field .pair,
+.name-field p {
+  font-weight: 400;
+}
+.code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.code output {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  user-select: all;
+  white-space: nowrap;
+}
+.code p {
+  grid-column: 1 / -1;
+}
+
+/* 공유 카드 */
+.card-preview {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+}
+.card-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 52dvh;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
 @media (max-width: 360px) {
+  .code {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .star-row {
     gap: 6px;
   }
@@ -705,9 +868,11 @@ legend {
     gap: 4px;
     padding-inline: 12px;
   }
-  .credits,
-  .switch {
+  .tabs {
     padding: 0 8px;
+  }
+  .tabs a {
+    padding: 0 4px;
     font-size: 14px;
   }
 }

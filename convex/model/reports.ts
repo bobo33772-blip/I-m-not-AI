@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { callerNetwork } from "./limits";
 import { endShift, findWaiter } from "./matching";
+import { syncScore } from "./scores";
 
 /** 신고를 남긴다. 7일 동안 서로 다른 사람이 여럿 신고했으면 답변 자격을 제한한다. */
 export async function fileReport(
@@ -32,6 +33,7 @@ export async function fileReport(
   await ctx.db.patch("members", target._id, {
     blockedUntil: Math.max(target.blockedUntil ?? 0, Date.now() + blockMs),
   });
+  await syncScore(ctx, target._id);
   const waiter = await findWaiter(ctx, target._id);
   if (waiter) await endShift(ctx, waiter);
 }

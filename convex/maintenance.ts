@@ -40,3 +40,26 @@ export const purgeOldQuestions = internalMutation({
     return null;
   },
 });
+
+/** 30일이 지난 반응과 랭킹 점수를 지운다. 화면은 이번 주와 지난주만 보여 준다. */
+export const purgeOldScores = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const before = Date.now() - KEEP_MS;
+    const laughs = await ctx.db
+      .query("laughs")
+      .withIndex("by_creation_time", (q) => q.lt("_creationTime", before))
+      .take(BATCH);
+    for (const row of laughs) await ctx.db.delete("laughs", row._id);
+    const scores = await ctx.db
+      .query("scores")
+      .withIndex("by_creation_time", (q) => q.lt("_creationTime", before))
+      .take(BATCH);
+    for (const row of scores) await ctx.db.delete("scores", row._id);
+    if (laughs.length === BATCH || scores.length === BATCH) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.purgeOldScores, {});
+    }
+    return null;
+  },
+});

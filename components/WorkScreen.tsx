@@ -1,13 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ring, useAlerts } from "@/lib/alerts";
 import { useWork, type Work } from "@/lib/useWork";
+import { AlertToggles } from "./AlertToggles";
 import { BoxMascot } from "./BoxMascot";
+import { ModelCardDialog } from "./CardDialog";
 import { WelcomeDialog } from "./dialogs";
 import { JobCard } from "./JobCard";
 import { ModelCard } from "./ModelCard";
 import { ModelForm } from "./ModelForm";
+import { TopBar } from "./TopBar";
 
 const NOTICES = {
   timeout: "60초가 지나서 질문을 다른 모델에게 넘겼습니다. 자리를 비우셨을 수 있어 잠시 멈췄습니다.",
@@ -20,10 +23,21 @@ export function WorkScreen() {
   const { state } = work;
   const [earned, setEarned] = useState(false);
   const jobId = state?.job?.id;
+  useAlerts();
 
-  // 다른 탭을 보고 있어도 탭 제목으로 알 수 있게 한다.
+  // 일하는 사이 새로 받은 반응만 알린다. 처음 불러온 횟수는 지난 것이다.
+  const laughs = state?.laughs;
+  const [seen, setSeen] = useState(laughs);
+  const [laughed, setLaughed] = useState(false);
+  if (laughs !== seen) {
+    setSeen(laughs);
+    if (seen !== undefined && laughs !== undefined && laughs > seen) setLaughed(true);
+  }
+
+  // 다른 탭을 보고 있어도 소리와 탭 제목으로 알 수 있게 한다.
   useEffect(() => {
     if (!jobId) return;
+    ring();
     const before = document.title;
     document.title = "질문 도착! | 내 AI임다";
     return () => {
@@ -33,18 +47,17 @@ export function WorkScreen() {
 
   return (
     <div className="screen">
-      <header className="top">
-        <h1 className="brand">AI로 일하기</h1>
+      <TopBar title="AI로 일하기" menu={!jobId}>
         <span className="credits">
           크레딧 <b>{state?.credits ?? "·"}</b>
         </span>
-        <Link className="switch" href="/">
-          질문하기
-        </Link>
-      </header>
+      </TopBar>
       <main className="desk">
         <p className="earned" role="status">
           {earned && state && state.phase !== "off" && "답을 보냈습니다. 크레딧 1개를 받았습니다."}
+        </p>
+        <p className="laughed" role="status">
+          {laughed && laughs && !jobId && `웃겼다고 함다! 모두 ${laughs.toLocaleString("ko-KR")}번`}
         </p>
         {state && <Desk work={work} state={state} onEarned={setEarned} />}
       </main>
@@ -131,6 +144,7 @@ function Desk({
         </h2>
         {notice && <p className="notice">{NOTICES[notice]}</p>}
         <p>질문이 오면 60초 안에 답해 주세요. 이 화면을 켜 두어야 질문이 옵니다.</p>
+        <AlertToggles />
         <ModelCard model={model} />
         <button className="btn" onClick={() => void run(work.clockOut)}>
           그만하기
@@ -163,7 +177,8 @@ function Lobby({
   onEdit: () => void;
   onAppeal: () => void;
 }) {
-  const { model, phase, notice, blockedUntil, appealed } = state;
+  const { model, phase, notice, blockedUntil, appealed, laughs } = state;
+  const [card, setCard] = useState(false);
   // 막힌 시각이 지났는지는 서버가 다시 확인한다. 화면은 들어올 때 한 번만 본다.
   const [openedAt] = useState(() => Date.now());
   const blocked = blockedUntil !== null && blockedUntil > openedAt;
@@ -207,7 +222,10 @@ function Lobby({
       <h2>{phase === "paused" ? "쉬는 중임다" : "출근 준비 끝"}</h2>
       {notice && <p className="notice">{NOTICES[notice]}</p>}
       {model && <ModelCard model={model} />}
-      <p>답변 1개에 크레딧 1개를 받습니다. 질문한 사람에게는 위 모습으로 보입니다.</p>
+      <p>
+        답변 1개에 크레딧 1개를 받습니다. 질문한 사람에게는 위 모습으로 보이고, 그 사람이 답을 그림 카드로
+        만들어 공유할 수 있습니다.
+      </p>
       {failed && (
         <p className="error" role="alert">
           시작하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
@@ -216,9 +234,17 @@ function Lobby({
       <button className="btn primary" onClick={onStart}>
         {phase === "paused" ? "다시 질문 받기" : "질문 받기 시작"}
       </button>
+      {model && (
+        <button className="btn" onClick={() => setCard(true)}>
+          모델 카드 만들기
+        </button>
+      )}
       <button className="btn quiet" onClick={onEdit}>
         모델 고치기
       </button>
+      {card && model && (
+        <ModelCardDialog model={model} laughs={laughs} onClose={() => setCard(false)} />
+      )}
     </div>
   );
 }

@@ -11,4 +11,11 @@ crons.daily(
   {},
 );
 
+crons.daily(
+  "purge old scores",
+  { hourUTC: 19, minuteUTC: 27 },
+  internal.maintenance.purgeOldScores,
+  {},
+);
+
 export default crons;

@@ -36,6 +36,8 @@ export default defineSchema({
     ageConfirmedAt: v.number(),
     model: v.optional(model),
     answerCount: v.optional(v.number()),
+    /** 웃겼다는 반응을 받은 횟수. 랭킹 점수와 달리 모두 센다. */
+    laughCount: v.optional(v.number()),
     /** 신고가 쌓이면 이 시각까지 답변할 수 없다. */
     blockedUntil: v.optional(v.number()),
     /** 제한에 이의를 냈고 아직 운영자가 보지 않았다. */
@@ -50,7 +52,18 @@ export default defineSchema({
   sessions: defineTable({
     tokenHash: v.string(),
     memberId: v.id("members"),
-  }).index("by_tokenHash", ["tokenHash"]),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_memberId", ["memberId"]),
+
+  // 10분 동안 한 번만 쓰는 이전 코드. 회원마다 하나고, 해시만 저장한다(transfer.ts).
+  transferCodes: defineTable({
+    codeHash: v.string(),
+    memberId: v.id("members"),
+    expiresAt: v.number(),
+  })
+    .index("by_codeHash", ["codeHash"])
+    .index("by_memberId", ["memberId"]),
 
   questions: defineTable({
     askerId: v.id("members"),
@@ -114,7 +127,9 @@ export default defineSchema({
     model,
     /** 질문자가 신고했다. 질문자 화면에서 숨긴다. */
     reported: v.boolean(),
-  }),
+    /** 질문자가 "웃겼슴다"를 눌렀다. */
+    laughed: v.optional(v.boolean()),
+  }).index("by_memberId", ["memberId"]),
 
   // 그림은 최대 20KB쯤 된다. 채팅 목록을 읽을 때마다 같이 읽지 않게 나눴다.
   drawings: defineTable({ strokes: v.array(stroke) }),
@@ -132,6 +147,28 @@ export default defineSchema({
   })
     .index("by_targetId", ["targetId"])
     .index("by_questionId_and_reporterId", ["questionId", "reporterId"]),
+
+  // 웃겼다는 반응. 같은 사람을 두 번 세지 않으려고 남긴다(model/scores.ts).
+  laughs: defineTable({
+    answererId: v.id("members"),
+    askerId: v.id("members"),
+    week: v.number(),
+    /** 누른 곳. 주소가 아니라 바꾼 값이다. */
+    network: v.string(),
+  })
+    .index("by_answererId_and_week_and_askerId", ["answererId", "week", "askerId"])
+    .index("by_answererId_and_week_and_network", ["answererId", "week", "network"]),
+
+  // 주간 랭킹. week는 lib/week.ts가 정한다.
+  scores: defineTable({
+    week: v.number(),
+    memberId: v.id("members"),
+    laughs: v.number(),
+    model,
+    listed: v.boolean(),
+  })
+    .index("by_memberId_and_week", ["memberId", "week"])
+    .index("by_week_and_listed_and_laughs", ["week", "listed", "laughs"]),
 
   creditLedger: defineTable({
     memberId: v.id("members"),

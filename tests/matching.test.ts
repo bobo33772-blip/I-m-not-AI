@@ -50,7 +50,8 @@ function setup() {
       work,
       ask: (text: string) => act(api.chat.ask, { session, text, piiConfirmed: false }),
       clockIn: () => act(api.work.clockIn, { session, page: "1" }),
-      answer: async (text: string) =>
+      // 같은 답을 되풀이하면 막히므로, 내용이 상관없을 때는 매번 다르게 쓴다.
+      answer: async (text = `답변 ${++n}`) =>
         act(api.work.answer, { session, assignmentId: (await work()).job!.id, content: { text } }),
       draw: async (strokes: Stroke[]) =>
         act(api.work.answer, {
@@ -62,6 +63,8 @@ function setup() {
         act(api.work.skip, { session, assignmentId: (await work()).job!.id, report }),
       worry: async () =>
         act(api.work.worry, { session, assignmentId: (await work()).job!.id }),
+      laugh: async () =>
+        act(api.chat.laugh, { session, questionId: (await chat()).questions.at(-1)!.id }),
       report: async () =>
         act(api.chat.reportAnswer, {
           session,
@@ -120,7 +123,7 @@ describe("배정", () => {
     await asker.ask("둘");
     const a = await worker();
     expect((await a.work()).job?.text).toBe("하나");
-    await a.answer("답");
+    await a.answer();
     expect((await a.work()).job?.text).toBe("둘");
   });
 
@@ -257,7 +260,7 @@ describe("10분 만료", () => {
     const [a, b] = [await worker(), await worker()];
     await pass(10_000);
     expect((await asker.chat()).credits).toBe(1);
-    expect(await a.answer("답")).toBe("ok");
+    expect(await a.answer()).toBe("ok");
     await pass(ANSWER_LIMIT_MS);
     expect(await b.work()).toMatchObject({ phase: "paused", notice: "timeout" });
     expect(await asker.chat()).toMatchObject({
@@ -293,7 +296,7 @@ describe("그림 답변", () => {
     expect(await a.draw([line])).toBe("ok");
     expect((await a.work()).credits).toBe(4);
     const { id: questionId, answer } = (await asker.chat()).questions[0];
-    expect(answer).toEqual({ text: null, model: MODEL });
+    expect(answer).toEqual({ text: null, model: MODEL, laughed: false });
     const see = (session: string) => t.query(api.chat.drawing, { session, questionId });
     const got = (await see(asker.session))!;
     expect(got).toMatchObject([{ color: 2, size: 1 }]);
@@ -356,7 +359,7 @@ describe("신고", () => {
     const a = await worker();
     const askers = await Promise.all([person(), person(), person(), person(), person()]);
     for (const p of [...askers, askers[0]]) await p.ask("질문");
-    for (let i = 0; i < 6; i++) await a.answer("답");
+    for (let i = 0; i < 6; i++) await a.answer();
     await askers[0].report();
     await askers[0].report();
     await askers[1].report();
@@ -384,7 +387,7 @@ describe("신고", () => {
     const v6 = [await person("2001:db8:1:2::1"), await person("2001:db8:1:2:9:9:9:9")];
     for (const p of [...fakes, ...v6]) {
       await p.ask("질문");
-      await a.answer("답");
+      await a.answer();
       await p.report();
     }
     expect((await a.work()).blockedUntil).toBeNull();
@@ -399,7 +402,7 @@ describe("신고", () => {
     const askers = [await person(), await person(), await person(), await person()];
     for (const p of askers) {
       await p.ask("질문");
-      await a.answer("멀쩡한 답");
+      await a.answer();
     }
     for (const p of askers.slice(0, 3)) await p.report();
     expect(await a.work()).toMatchObject({ phase: "off", appealed: false });
@@ -408,7 +411,7 @@ describe("신고", () => {
     await t.mutation(api.work.appeal, { session: a.session });
     expect((await a.work()).appealed).toBe(true);
     const [waiting] = await t.query(internal.admin.appeals, {});
-    expect(waiting).toMatchObject({ name: "상자1호", reports: [{ answer: "멀쩡한 답" }, {}, {}] });
+    expect(waiting).toMatchObject({ name: "상자1호", reports: [{ answer: expect.stringContaining("답변") }, {}, {}] });
 
     await t.mutation(internal.admin.resolveAppeal, { memberId: waiting.memberId, accept: true });
     expect(await a.work()).toMatchObject({ blockedUntil: null, appealed: false });

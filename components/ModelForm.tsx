@@ -96,7 +96,8 @@ export function ModelForm({
           onChange={(e) => setName(e.target.value)}
         />
         <span className="small">
-          {name.length}/{MAX_MODEL_NAME}자. 비우면 &lsquo;{NAMELESS}&rsquo;로 보이고 랭킹에 오르지 않습니다.
+          {name.length}/{MAX_MODEL_NAME}자. 이름은 랭킹에 공개됩니다. 비우면 &lsquo;{NAMELESS}&rsquo;로
+          보이고 랭킹에 오르지 않습니다.
         </span>
       </label>
 
