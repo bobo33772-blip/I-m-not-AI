@@ -1,0 +1,269 @@
+import { v } from "convex/values";
+import { screenModel } from "../lib/model";
+import { LEAVE_GRACE_MS, screenAnswer } from "../lib/rules";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { addCredits } from "./model/credits";
+import { endShift, findSignal, findWaiter, makeAvailable, release } from "./model/matching";
+import { fileReport } from "./model/reports";
+import { findMember, requireMember } from "./model/session";
+import { model, reportReason } from "./schema";
+
+/** 답변자 화면에 필요한 것. 질문은 지금 맡은 하나만 준다. */
+export const state = query({
+  args: { session: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      credits: v.number(),
+      model: v.union(model, v.null()),
+      blockedUntil: v.union(v.number(), v.null()),
+      phase: v.union(
+        v.literal("off"),
+        v.literal("available"),
+        v.literal("busy"),
+        v.literal("paused"),
+      ),
+      notice: v.union(
+        v.null(),
+        v.literal("timeout"),
+        v.literal("silent"),
+        v.literal("cancelled"),
+      ),
+      job: v.union(
+        v.null(),
+        v.object({ id: v.id("assignments"), text: v.string(), deadline: v.number() }),
+      ),
+    }),
+  ),
+  handler: async (ctx, { session }) => {
+    const member = await findMember(ctx, session);
+    if (!member) return null;
+    const waiter = await findWaiter(ctx, member._id);
+    const assignment = waiter?.assignmentId
+      ? await ctx.db.get("assignments", waiter.assignmentId)
+      : null;
+    const question = assignment && (await ctx.db.get("questions", assignment.questionId));
+    return {
+      credits: member.credits,
+      model: member.model ?? null,
+      blockedUntil: member.blockedUntil ?? null,
+      phase: waiter?.state ?? ("off" as const),
+      notice: waiter?.notice ?? null,
+      job:
+        assignment && question
+          ? { id: assignment._id, text: question.text, deadline: assignment.deadline }
+          : null,
+    };
+  },
+});
+
+export const saveModel = mutation({
+  args: { session: v.string(), model },
+  returns: v.union(
+    v.null(),
+    v.literal("name_too_long"),
+    v.literal("name_banned"),
+    v.literal("strengths"),
+  ),
+  handler: async (ctx, { session, model }) => {
+    const member = await requireMember(ctx, session);
+    const rejected = screenModel(model);
+    if (rejected) return rejected;
+    await ctx.db.patch("members", member._id, {
+      model: { ...model, name: model.name?.trim() || null },
+    });
+    return null;
+  },
+});
+
+async function touch(ctx: MutationCtx, memberId: Id<"members">, page: string) {
+  const seen = { lastSeen: Date.now(), page: page.slice(0, 32) };
+  const signal = await findSignal(ctx, memberId);
+  if (signal) await ctx.db.patch("signals", signal._id, seen);
+  else await ctx.db.insert("signals", { memberId, ...seen });
+}
+
+/** 질문을 받기 시작한다. 이미 받고 있으면 아무 일도 하지 않는다. */
+export const clockIn = mutation({
+  args: { session: v.string(), page: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { session, page }) => {
+    const member = await requireMember(ctx, session);
+    if (!member.model) throw new Error("모델을 먼저 만들어 주세요.");
+    if ((member.blockedUntil ?? 0) > Date.now()) throw new Error("지금은 답변할 수 없습니다.");
+    await touch(ctx, member._id, page);
+    const waiter = await findWaiter(ctx, member._id);
+    if (waiter && waiter.state !== "paused") return null;
+    const waiterId =
+      waiter?._id ??
+      (await ctx.db.insert("waiters", {
+        memberId: member._id,
+        state: "paused",
+        since: Date.now(),
+        assignmentId: null,
+        notice: null,
+      }));
+    await makeAvailable(ctx, waiterId);
+    return null;
+  },
+});
+
+/** 화면이 켜져 있다는 신호. 화면의 남은 시간을 맞추도록 서버 시각을 돌려준다. */
+export const signal = mutation({
+  args: { session: v.string(), page: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { session, page }) => {
+    const member = await requireMember(ctx, session);
+    if (await findWaiter(ctx, member._id)) await touch(ctx, member._id, page);
+    return Date.now();
+  },
+});
+
+export const clockOut = mutation({
+  args: { session: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { session }) => {
+    const member = await requireMember(ctx, session);
+    const waiter = await findWaiter(ctx, member._id);
+    if (waiter) await endShift(ctx, waiter);
+    return null;
+  },
+});
+
+/** 화면이 닫혔다. 새로고침일 수 있어서 잠깐 기다렸다가 신호가 없으면 그만둔 것으로 본다. */
+export const leaving = mutation({
+  args: { session: v.string(), page: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { session, page }) => {
+    const member = await requireMember(ctx, session);
+    const last = await findSignal(ctx, member._id);
+    if (last?.page === page) {
+      await ctx.scheduler.runAfter(LEAVE_GRACE_MS, internal.work.leaveIfSilent, {
+        memberId: member._id,
+        lastSeen: last.lastSeen,
+        page,
+      });
+    }
+    return null;
+  },
+});
+
+export const leaveIfSilent = internalMutation({
+  args: { memberId: v.id("members"), lastSeen: v.number(), page: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { memberId, lastSeen, page }) => {
+    const last = await findSignal(ctx, memberId);
+    const waiter = await findWaiter(ctx, memberId);
+    if (waiter && last?.lastSeen === lastSeen && last.page === page) await endShift(ctx, waiter);
+    return null;
+  },
+});
+
+/** 60초가 지났다. 자리를 비웠을 수 있어서 이 답변자는 다시 누를 때까지 쉬게 한다. */
+export const timeout = internalMutation({
+  args: { assignmentId: v.id("assignments") },
+  returns: v.null(),
+  handler: async (ctx, { assignmentId }) => {
+    const assignment = await ctx.db.get("assignments", assignmentId);
+    if (assignment?.outcome !== "active") return null;
+    const waiter = await findWaiter(ctx, assignment.memberId);
+    if (waiter?.assignmentId === assignmentId) {
+      await ctx.db.patch("waiters", waiter._id, {
+        state: "paused",
+        assignmentId: null,
+        notice: "timeout",
+        since: Date.now(),
+      });
+    }
+    await release(ctx, assignment, "timeout");
+    return null;
+  },
+});
+
+/** 내가 지금 맡은 배정. 남의 것이거나 끝났거나 60초가 지났으면 null이다. */
+async function currentJob(
+  ctx: MutationCtx,
+  session: string,
+  assignmentId: Id<"assignments">,
+): Promise<{
+  member: Doc<"members">;
+  waiter: Doc<"waiters">;
+  assignment: Doc<"assignments">;
+} | null> {
+  const member = await requireMember(ctx, session);
+  const waiter = await findWaiter(ctx, member._id);
+  if (waiter?.assignmentId !== assignmentId) return null;
+  const assignment = await ctx.db.get("assignments", assignmentId);
+  if (assignment?.outcome !== "active" || Date.now() > assignment.deadline) return null;
+  return { member, waiter, assignment };
+}
+
+export const answer = mutation({
+  args: { session: v.string(), assignmentId: v.id("assignments"), text: v.string() },
+  returns: v.union(
+    v.literal("ok"),
+    v.literal("late"),
+    v.literal("empty"),
+    v.literal("too_long"),
+    v.literal("crisis"),
+    v.literal("banned"),
+    v.literal("contact"),
+  ),
+  handler: async (ctx, { session, assignmentId, text }) => {
+    const job = await currentJob(ctx, session, assignmentId);
+    if (!job?.member.model) return "late";
+    const rejected = screenAnswer(text);
+    if (rejected) return rejected;
+
+    const { member, waiter, assignment } = job;
+    const answerId = await ctx.db.insert("answers", {
+      questionId: assignment.questionId,
+      memberId: member._id,
+      text: text.trim(),
+      model: job.member.model,
+      reported: false,
+    });
+    await ctx.db.patch("assignments", assignmentId, { outcome: "answered" });
+    await ctx.db.patch("questions", assignment.questionId, {
+      status: "answered",
+      assignmentId: undefined,
+      answerId,
+    });
+    await ctx.db.patch("members", member._id, { answerCount: (member.answerCount ?? 0) + 1 });
+    await addCredits(ctx, member._id, 1, "answer", assignment.questionId);
+    await makeAvailable(ctx, waiter._id);
+    return "ok";
+  },
+});
+
+/** 답하지 않고 넘긴다. 신고 이유가 있으면 질문자를 신고한다. */
+export const skip = mutation({
+  args: {
+    session: v.string(),
+    assignmentId: v.id("assignments"),
+    report: v.union(reportReason, v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { session, assignmentId, report }) => {
+    const job = await currentJob(ctx, session, assignmentId);
+    if (!job) return null;
+    const { member, waiter, assignment } = job;
+    if (report) {
+      const question = await ctx.db.get("questions", assignment.questionId);
+      if (question) {
+        await fileReport(ctx, {
+          reporterId: member._id,
+          targetId: question.askerId,
+          questionId: question._id,
+          kind: "question",
+          reason: report,
+        });
+      }
+    }
+    await release(ctx, assignment, "skipped");
+    await makeAvailable(ctx, waiter._id);
+    return null;
+  },
+});

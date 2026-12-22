@@ -1,16 +1,38 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { STRENGTHS } from "../lib/model";
+import { REPORT_REASONS } from "../lib/rules";
 
+/** waiting은 답변자를 찾는 중, assigned는 누군가 답을 쓰는 중이다. */
 export const questionStatus = v.union(
   v.literal("waiting"),
+  v.literal("assigned"),
+  v.literal("answered"),
   v.literal("cancelled"),
   v.literal("expired"),
 );
+
+export const strength = v.object({
+  name: v.union(...STRENGTHS.map((name) => v.literal(name))),
+  stars: v.number(),
+});
+
+/** 이름을 비우면 null이다. 화면에서는 "이름 없는 모델"로 보인다. */
+export const model = v.object({
+  name: v.union(v.string(), v.null()),
+  strengths: v.array(strength),
+});
+
+export const reportReason = v.union(...REPORT_REASONS.map((reason) => v.literal(reason)));
 
 export default defineSchema({
   members: defineTable({
     credits: v.number(),
     ageConfirmedAt: v.number(),
+    model: v.optional(model),
+    answerCount: v.optional(v.number()),
+    /** 신고가 쌓이면 이 시각까지 답변할 수 없다. */
+    blockedUntil: v.optional(v.number()),
   }),
 
   // 브라우저 하나가 세션 하나다. 이전 코드를 쓰면 여러 세션이 한 회원을 가리킨다.
@@ -24,7 +46,72 @@ export default defineSchema({
     askerId: v.id("members"),
     text: v.string(),
     status: questionStatus,
-  }).index("by_askerId", ["askerId"]),
+    /** assigned일 때만 있다. */
+    assignmentId: v.optional(v.id("assignments")),
+    /** answered일 때만 있다. */
+    answerId: v.optional(v.id("answers")),
+  })
+    .index("by_askerId", ["askerId"])
+    .index("by_status", ["status"]),
+
+  // 일하러 온 답변자. 회원마다 하나다.
+  waiters: defineTable({
+    memberId: v.id("members"),
+    state: v.union(v.literal("available"), v.literal("busy"), v.literal("paused")),
+    /** 지금 상태가 된 시각. 오래 기다린 사람부터 질문을 받는다. */
+    since: v.number(),
+    assignmentId: v.union(v.id("assignments"), v.null()),
+    notice: v.union(
+      v.null(),
+      v.literal("timeout"),
+      v.literal("silent"),
+      v.literal("cancelled"),
+    ),
+  })
+    .index("by_memberId", ["memberId"])
+    .index("by_state_and_since", ["state", "since"]),
+
+  // 접속 신호는 자주 바뀐다. waiters에 두면 신호마다 화면이 다시 계산되어서 나눴다.
+  signals: defineTable({
+    memberId: v.id("members"),
+    lastSeen: v.number(),
+    /** 마지막 신호를 보낸 화면. 닫힌 화면의 신호가 늦게 와도 새 화면을 끊지 않는다. */
+    page: v.string(),
+  }).index("by_memberId", ["memberId"]),
+
+  assignments: defineTable({
+    questionId: v.id("questions"),
+    memberId: v.id("members"),
+    deadline: v.number(),
+    outcome: v.union(
+      v.literal("active"),
+      v.literal("answered"),
+      v.literal("timeout"),
+      v.literal("left"),
+      v.literal("skipped"),
+      v.literal("cancelled"),
+    ),
+  }).index("by_questionId_and_memberId", ["questionId", "memberId"]),
+
+  answers: defineTable({
+    questionId: v.id("questions"),
+    memberId: v.id("members"),
+    text: v.string(),
+    /** 답할 때의 모델. 나중에 이름을 바꿔도 이 답은 그대로다. */
+    model,
+    /** 질문자가 신고했다. 질문자 화면에서 숨긴다. */
+    reported: v.boolean(),
+  }),
+
+  reports: defineTable({
+    reporterId: v.id("members"),
+    targetId: v.id("members"),
+    questionId: v.id("questions"),
+    kind: v.union(v.literal("answer"), v.literal("question")),
+    reason: reportReason,
+  })
+    .index("by_targetId", ["targetId"])
+    .index("by_questionId_and_reporterId", ["questionId", "reporterId"]),
 
   creditLedger: defineTable({
     memberId: v.id("members"),
@@ -33,6 +120,7 @@ export default defineSchema({
     reason: v.union(
       v.literal("welcome"),
       v.literal("ask"),
+      v.literal("answer"),
       v.literal("cancelled"),
       v.literal("expired"),
     ),

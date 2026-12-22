@@ -18,13 +18,13 @@ export async function addCredits(
   return credits;
 }
 
-/** 기다리는 질문만 닫고 환불한다. 이미 닫힌 질문은 그대로 둬서 두 번 환불하지 않는다. */
+/** 아직 답이 없는 질문만 닫고 환불한다. 이미 닫힌 질문은 그대로 둬서 두 번 환불하지 않는다. */
 export async function closeWithRefund(
   ctx: MutationCtx,
   question: Doc<"questions">,
   status: "cancelled" | "expired",
 ) {
-  if (question.status !== "waiting") return;
-  await ctx.db.patch("questions", question._id, { status });
+  if (question.status !== "waiting" && question.status !== "assigned") return;
+  await ctx.db.patch("questions", question._id, { status, assignmentId: undefined });
   await addCredits(ctx, question.askerId, 1, status, question._id);
 }

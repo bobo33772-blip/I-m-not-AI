@@ -61,6 +61,18 @@ const PII: [PiiKind, RegExp][] = [
   ["주소", /\d{1,4}동\s?\d{1,4}호/],
 ];
 
+// 답변과 모델 이름에서 따로 연락하자는 글을 막는다.
+const APP = "(?:카카오톡|카톡|라인|텔레그램|텔레|인스타그램|인스타|디스코드|디코|위챗|스냅챗)";
+const CONTACT = [
+  /https?:\/\/|www\./i,
+  /(?<![a-z0-9@])[a-z0-9-]+\.(?:com|net|org|kr|io|me|gg|ly|link|site|xyz|app|tv|shop)(?![a-z0-9])/i,
+  /오픈\s?(?:채팅|카톡|톡)|오카방/,
+  /(?<![\w.])@[a-z0-9_.]{4,}/i,
+  new RegExp(`${APP}\\s*(?:아이디|id|계정)\\s*[:은는]?\\s*[a-z0-9_.]{3,}`, "i"),
+  new RegExp(`${APP}\\s*:\\s*[a-z0-9_.]{3,}`, "i"),
+  new RegExp(`${APP}\\s*(?=[a-z0-9_.]*[a-z])(?=[a-z0-9_.]*[\\d_])[a-z0-9_.]{4,}`, "i"),
+];
+
 /** 전각 글자를 반각으로 바꾼다. NFKC는 "ㅅ" 같은 낱자모까지 바꿔서 쓰지 않는다. */
 function normalize(raw: string): string {
   return raw
@@ -95,4 +107,10 @@ export function checkText(raw: string): SafetyResult {
     banned: BANNED.some((re) => forms.some((f) => re.test(f))),
     pii: [...new Set(PII.filter(([, re]) => re.test(text)).map(([kind]) => kind))],
   };
+}
+
+/** 링크나 메신저 아이디가 있는지 본다. */
+export function hasContact(raw: string): boolean {
+  const text = normalize(raw);
+  return CONTACT.some((re) => re.test(text));
 }

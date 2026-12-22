@@ -13,7 +13,10 @@ import type * as crons from "../crons.js";
 import type * as maintenance from "../maintenance.js";
 import type * as members from "../members.js";
 import type * as model_credits from "../model/credits.js";
+import type * as model_matching from "../model/matching.js";
+import type * as model_reports from "../model/reports.js";
 import type * as model_session from "../model/session.js";
+import type * as work from "../work.js";
 
 import type {
   ApiFromModules,
@@ -27,7 +30,10 @@ declare const fullApi: ApiFromModules<{
   maintenance: typeof maintenance;
   members: typeof members;
   "model/credits": typeof model_credits;
+  "model/matching": typeof model_matching;
+  "model/reports": typeof model_reports;
   "model/session": typeof model_session;
+  work: typeof work;
 }>;
 
 /**

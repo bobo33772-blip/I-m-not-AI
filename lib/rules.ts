@@ -1,10 +1,28 @@
-import { checkText, type PiiKind } from "./safety";
+import { checkText, hasContact, type PiiKind } from "./safety";
 
 /** 화면과 서버가 같이 쓰는 규칙. 크레딧을 실제로 바꾸는 일은 convex/에서만 한다. */
 
 export const INITIAL_CREDITS = 3;
 export const MAX_QUESTION_LENGTH = 300;
 export const ANSWER_WAIT_MS = 10 * 60 * 1000;
+
+export const MAX_ANSWER_LENGTH = 500;
+export const ANSWER_LIMIT_MS = 60 * 1000;
+/** 답변자 화면이 켜져 있다고 알리는 간격. */
+export const SIGNAL_EVERY_MS = 30 * 1000;
+/** 이만큼 신호가 없으면 자리를 비운 것으로 본다. 뒤로 가려진 탭은 신호가 1분까지 늦어진다. */
+export const SILENT_AFTER_MS = 90 * 1000;
+/** 화면을 닫았다는 신호가 온 뒤 기다리는 시간. 새로고침이면 그 사이에 다시 신호가 온다. */
+export const LEAVE_GRACE_MS = 5 * 1000;
+
+export const REPORT_REASONS = [
+  "욕설, 혐오",
+  "성적인 내용",
+  "개인정보, 연락처",
+  "위험하거나 해로운 말",
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Rejection =
   | { ok: false; reason: "empty" | "too_long" | "crisis" | "banned" | "no_credit" }
@@ -29,4 +47,30 @@ export function screenQuestion(input: {
     return { ok: false, reason: "pii", kinds: safety.pii };
   }
   return null;
+}
+
+export type AnswerRejection = "empty" | "too_long" | "crisis" | "banned" | "contact";
+
+/** 보낼 수 없는 답변이면 이유를, 보내도 되면 null을 돌려준다. */
+export function screenAnswer(raw: string): AnswerRejection | null {
+  const text = raw.trim();
+  if (!text) return "empty";
+  if (text.length > MAX_ANSWER_LENGTH) return "too_long";
+  const safety = checkText(text);
+  if (safety.crisis) return "crisis";
+  if (safety.banned) return "banned";
+  // 주소는 막지 않는다. 가게 위치를 알려 주는 답이 걸린다.
+  if (safety.pii.some((kind) => kind !== "주소") || hasContact(text)) return "contact";
+  return null;
+}
+
+/**
+ * 7일 동안 신고한 사람 수에 따라 답변을 막는 시간. 숫자가 막 바뀌었을 때만 부른다.
+ * 4명째에는 이미 걸린 제한을 늘리지 않는다.
+ */
+export function blockMsFor(reporters: number): number {
+  const day = 24 * 60 * 60 * 1000;
+  if (reporters >= 5) return 7 * day;
+  if (reporters === 3) return day;
+  return 0;
 }

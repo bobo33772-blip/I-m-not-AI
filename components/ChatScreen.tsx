@@ -6,8 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
 import { checkText, type PiiKind } from "@/lib/safety";
 import { useChat, type ChatQuestion } from "@/lib/useChat";
+import type { Id } from "@/convex/_generated/dataModel";
 import { BoxMascot } from "./BoxMascot";
-import { CreditDialog, PiiDialog, WelcomeDialog } from "./dialogs";
+import { CreditDialog, PiiDialog, ReportDialog, WelcomeDialog } from "./dialogs";
+import { ModelCard } from "./ModelCard";
 
 const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
 
@@ -19,13 +21,15 @@ export function ChatScreen() {
   const [notice, setNotice] = useState<Notice>(null);
   const [creditOpen, setCreditOpen] = useState(false);
   const [pii, setPii] = useState<PiiKind[] | null>(null);
+  const [reporting, setReporting] = useState<Id<"questions"> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
 
+  const answered = chat.questions.filter((q) => q.status === "answered").length;
   useEffect(() => {
     if (chat.questions.length > 0 || notice) endRef.current?.scrollIntoView({ block: "end" });
-  }, [chat.questions.length, notice]);
+  }, [chat.questions.length, answered, notice]);
 
   async function send(piiConfirmed = false) {
     // 상담 번호는 서버를 기다리지 않고 바로 보여 준다. 이 글은 서버로 보내지도 않는다.
@@ -91,8 +95,6 @@ export function ChatScreen() {
         </Link>
       </header>
 
-      <p className="build-note">만드는 중임다. 답변자 연결은 아직 없어서 질문해도 답이 오지 않습니다.</p>
-
       <main className={empty ? "log empty" : "log"}>
         {empty ? (
           <div className="hero">
@@ -103,7 +105,12 @@ export function ChatScreen() {
         ) : (
           <ol className="turns" aria-live="polite">
             {chat.questions.map((q) => (
-              <Turn key={q.id} question={q} onCancel={() => void chat.cancel(q.id)} />
+              <Turn
+                key={q.id}
+                question={q}
+                onCancel={() => void chat.cancel(q.id)}
+                onReport={() => setReporting(q.id)}
+              />
             ))}
           </ol>
         )}
@@ -162,6 +169,16 @@ export function ChatScreen() {
 
       {chat.needsWelcome && <WelcomeDialog onStart={chat.start} />}
       {creditOpen && <CreditDialog onClose={() => setCreditOpen(false)} />}
+      {reporting && (
+        <ReportDialog
+          title="이 답변을 신고할까요?"
+          onClose={() => setReporting(null)}
+          onReport={async (reason) => {
+            await chat.report(reporting, reason);
+            setReporting(null);
+          }}
+        />
+      )}
       {pii && (
         <PiiDialog
           kinds={pii}
@@ -182,11 +199,20 @@ function ConnectionHint() {
   return isWebSocketConnected ? PRIVACY_HINT : "서버에 연결하는 중입니다. 연결되면 보냅니다.";
 }
 
-function Turn({ question, onCancel }: { question: ChatQuestion; onCancel: () => void }) {
+function Turn({
+  question,
+  onCancel,
+  onReport,
+}: {
+  question: ChatQuestion;
+  onCancel: () => void;
+  onReport: () => void;
+}) {
+  const { answer, status } = question;
   return (
     <li>
       <p className="ask">{question.text}</p>
-      {question.status === "waiting" && (
+      {(status === "waiting" || status === "assigned") && (
         <div className="reply">
           <BoxMascot size={52} thinking />
           <div>
@@ -202,10 +228,23 @@ function Turn({ question, onCancel }: { question: ChatQuestion; onCancel: () => 
           </div>
         </div>
       )}
-      {question.status === "cancelled" && (
+      {answer === "reported" && <p className="closed">신고한 답변이라 숨겼습니다.</p>}
+      {answer && answer !== "reported" && (
+        <div className="reply answered">
+          <BoxMascot size={52} />
+          <div>
+            <ModelCard model={answer.model} />
+            <p className="answer">{answer.text}</p>
+            <button className="link small" onClick={onReport}>
+              신고
+            </button>
+          </div>
+        </div>
+      )}
+      {status === "cancelled" && (
         <p className="closed">질문을 취소했습니다. 크레딧 1개를 돌려드렸습니다.</p>
       )}
-      {question.status === "expired" && (
+      {status === "expired" && (
         <p className="closed">상자 안에 아무도 없었습니다. 크레딧 1개를 돌려드렸습니다.</p>
       )}
     </li>

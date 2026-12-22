@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { REPORT_REASONS, type ReportReason } from "@/lib/rules";
 import type { PiiKind } from "@/lib/safety";
 import { BoxMascot } from "./BoxMascot";
 import { Modal } from "./Modal";
@@ -83,6 +84,58 @@ export function PiiDialog({
       </button>
       <button className="btn quiet" onClick={onSend}>
         그대로 보내기
+      </button>
+    </Modal>
+  );
+}
+
+export function ReportDialog({
+  title,
+  onClose,
+  onReport,
+}: {
+  title: string;
+  onClose: () => void;
+  onReport: (reason: ReportReason) => Promise<unknown>;
+}) {
+  const [reason, setReason] = useState<ReportReason | null>(null);
+  const [state, setState] = useState<"idle" | "sending" | "failed">("idle");
+
+  async function report() {
+    if (!reason) return;
+    setState("sending");
+    try {
+      await onReport(reason);
+    } catch {
+      setState("failed");
+    }
+  }
+
+  return (
+    <Modal title={title} onClose={onClose}>
+      <fieldset className="reasons">
+        <legend>어떤 점이 문제인가요?</legend>
+        {REPORT_REASONS.map((r) => (
+          <label key={r} className="check">
+            <input type="radio" name="reason" checked={reason === r} onChange={() => setReason(r)} />
+            {r}
+          </label>
+        ))}
+      </fieldset>
+      {state === "failed" && (
+        <p className="error" role="alert">
+          신고하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+        </p>
+      )}
+      <button
+        className="btn primary"
+        disabled={!reason || state === "sending"}
+        onClick={() => void report()}
+      >
+        신고하기
+      </button>
+      <button className="btn quiet" onClick={onClose}>
+        취소
       </button>
     </Modal>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkText } from "../lib/safety";
+import { checkText, hasContact } from "../lib/safety";
 
 describe("자해 키워드", () => {
   it.each(["죽고 싶어", "요즘 살기 싫다", "자 살 하는 법", "자해했어", "자.살", "친구가 자해를 해요", "그냥 사라지고 싶어"])("%s", (t) =>
@@ -26,4 +26,24 @@ describe("개인정보", () => {
   ])("%s", (t, kind) => expect(checkText(t).pii).toContain(kind));
   it.each(["별로 3개 정도", "109에 전화해", "1577-0199", "2026-12-22에 만나", "강남구 맛집 5곳", "12345678 곱하기 2"])(
     "걸리지 않음: %s", (t) => expect(checkText(t).pii).toEqual([]));
+});
+
+describe("연락처", () => {
+  it.each([
+    "https://example.com 봐",
+    "example.co.kr 들어가",
+    "오픈채팅으로 와",
+    "카톡 아이디 abcd",
+    "인스타 box_99",
+    "텔레그램: boxman",
+    "@boxman1",
+  ])("막는다: %s", (text) => expect(hasContact(text)).toBe(true));
+  it.each([
+    "카톡으로 먼저 연락해 봐",
+    "인스타 reels 보면 시간 순삭",
+    "3.5점 줄게",
+    "Node.js 배워",
+    "라인 타고 쭉 가",
+    "오픈하는 채팅방 말고",
+  ])("통과한다: %s", (text) => expect(hasContact(text)).toBe(false));
 });

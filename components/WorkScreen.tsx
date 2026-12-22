@@ -1,0 +1,205 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useWork, type Work } from "@/lib/useWork";
+import { BoxMascot } from "./BoxMascot";
+import { WelcomeDialog } from "./dialogs";
+import { JobCard } from "./JobCard";
+import { ModelCard } from "./ModelCard";
+import { ModelForm } from "./ModelForm";
+
+const NOTICES = {
+  timeout: "60초가 지나서 질문을 다른 모델에게 넘겼습니다. 자리를 비우셨을 수 있어 잠시 멈췄습니다.",
+  silent: "한동안 신호가 없어서 질문 받기를 멈췄습니다.",
+  cancelled: "질문한 사람이 질문을 취소했습니다.",
+};
+
+export function WorkScreen() {
+  const work = useWork();
+  const { state } = work;
+  const [earned, setEarned] = useState(false);
+  const jobId = state?.job?.id;
+
+  // 다른 탭을 보고 있어도 탭 제목으로 알 수 있게 한다.
+  useEffect(() => {
+    if (!jobId) return;
+    const before = document.title;
+    document.title = "질문 도착! | 내 AI임다";
+    return () => {
+      document.title = before;
+    };
+  }, [jobId]);
+
+  return (
+    <div className="screen">
+      <header className="top">
+        <h1 className="brand">AI로 일하기</h1>
+        <span className="credits">
+          크레딧 <b>{state?.credits ?? "·"}</b>
+        </span>
+        <Link className="switch" href="/">
+          질문하기
+        </Link>
+      </header>
+      <main className="desk">
+        <p className="earned" role="status">
+          {earned && state && state.phase !== "off" && "답을 보냈습니다. 크레딧 1개를 받았습니다."}
+        </p>
+        {state && <Desk work={work} state={state} onEarned={setEarned} />}
+      </main>
+      {work.needsWelcome && <WelcomeDialog onStart={work.start} />}
+    </div>
+  );
+}
+
+function Desk({
+  work,
+  state,
+  onEarned,
+}: {
+  work: Work;
+  state: NonNullable<Work["state"]>;
+  onEarned: (earned: boolean) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { model, phase, job, notice } = state;
+
+  async function run(action: () => Promise<unknown>) {
+    onEarned(false);
+    setFailed(false);
+    try {
+      await action();
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  if (!model || editing) {
+    return (
+      <ModelForm
+        initial={model}
+        onSave={async (next) => {
+          const rejected = await work.saveModel(next);
+          if (!rejected) setEditing(false);
+          return rejected;
+        }}
+        onCancel={model ? () => setEditing(false) : undefined}
+      />
+    );
+  }
+
+  if (job) {
+    return (
+      <>
+        {notice === "cancelled" && <p className="notice">{NOTICES.cancelled} 다음 질문입니다.</p>}
+        <JobCard
+          key={job.id}
+          text={job.text}
+          deadline={job.deadline}
+          serverNow={work.serverNow}
+          onAnswer={async (text) => {
+            const result = await work.answer(job.id, text);
+            onEarned(result === "ok");
+            return result;
+          }}
+          onSkip={(report) => {
+            onEarned(false);
+            return work.skip(job.id, report);
+          }}
+        />
+      </>
+    );
+  }
+
+  if (phase === "available") {
+    return (
+      <div className="lobby">
+        <BoxMascot size={148} thinking />
+        <h2>
+          질문을 기다리는 중
+          <span className="dots" aria-hidden="true">
+            <i>.</i>
+            <i>.</i>
+            <i>.</i>
+          </span>
+        </h2>
+        {notice && <p className="notice">{NOTICES[notice]}</p>}
+        <p>질문이 오면 60초 안에 답해 주세요. 이 화면을 켜 두어야 질문이 옵니다.</p>
+        <ModelCard model={model} />
+        <button className="btn" onClick={() => void run(work.clockOut)}>
+          그만하기
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <Lobby
+      state={state}
+      failed={failed}
+      onStart={() => void run(work.clockIn)}
+      onEdit={() => setEditing(true)}
+    />
+  );
+}
+
+function Lobby({
+  state,
+  failed,
+  onStart,
+  onEdit,
+}: {
+  state: NonNullable<Work["state"]>;
+  failed: boolean;
+  onStart: () => void;
+  onEdit: () => void;
+}) {
+  const { model, phase, notice, blockedUntil } = state;
+  // 막힌 시각이 지났는지는 서버가 다시 확인한다. 화면은 들어올 때 한 번만 본다.
+  const [openedAt] = useState(() => Date.now());
+  const blocked = blockedUntil !== null && blockedUntil > openedAt;
+
+  if (blocked) {
+    return (
+      <div className="lobby">
+        <BoxMascot size={132} />
+        <h2>지금은 답변할 수 없슴다</h2>
+        <p>
+          여러 사람이 신고해서 답변을 잠시 막았습니다.{" "}
+          <b>
+            {new Date(blockedUntil).toLocaleString("ko-KR", {
+              month: "long",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            })}
+          </b>
+          부터 다시 할 수 있습니다. 질문은 그대로 할 수 있습니다.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="lobby">
+      <BoxMascot size={132} />
+      <h2>{phase === "paused" ? "쉬는 중임다" : "출근 준비 끝"}</h2>
+      {notice && <p className="notice">{NOTICES[notice]}</p>}
+      {model && <ModelCard model={model} />}
+      <p>답변 1개에 크레딧 1개를 받습니다. 질문한 사람에게는 위 모습으로 보입니다.</p>
+      {failed && (
+        <p className="error" role="alert">
+          시작하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+        </p>
+      )}
+      <button className="btn primary" onClick={onStart}>
+        {phase === "paused" ? "다시 질문 받기" : "질문 받기 시작"}
+      </button>
+      <button className="btn quiet" onClick={onEdit}>
+        모델 고치기
+      </button>
+    </div>
+  );
+}

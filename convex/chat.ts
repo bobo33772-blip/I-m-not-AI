@@ -3,8 +3,10 @@ import { ANSWER_WAIT_MS, screenQuestion } from "../lib/rules";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { addCredits, closeWithRefund } from "./model/credits";
+import { dispatch, withdraw } from "./model/matching";
+import { fileReport } from "./model/reports";
 import { findMember, requireMember } from "./model/session";
-import { questionStatus } from "./schema";
+import { model, questionStatus, reportReason } from "./schema";
 
 const HISTORY = 50;
 
@@ -16,7 +18,13 @@ export const state = query({
     v.object({
       credits: v.number(),
       questions: v.array(
-        v.object({ id: v.id("questions"), text: v.string(), status: questionStatus }),
+        v.object({
+          id: v.id("questions"),
+          text: v.string(),
+          status: questionStatus,
+          // 신고한 답은 내용 없이 "reported"만 보낸다.
+          answer: v.union(v.null(), v.literal("reported"), v.object({ text: v.string(), model })),
+        }),
       ),
     }),
   ),
@@ -28,10 +36,16 @@ export const state = query({
       .withIndex("by_askerId", (q) => q.eq("askerId", member._id))
       .order("desc")
       .take(HISTORY);
-    return {
-      credits: member.credits,
-      questions: recent.reverse().map((q) => ({ id: q._id, text: q.text, status: q.status })),
-    };
+    const questions = await Promise.all(
+      recent.reverse().map(async (q) => {
+        const found = q.answerId ? await ctx.db.get("answers", q.answerId) : null;
+        const answer = found?.reported
+          ? ("reported" as const)
+          : found && { text: found.text, model: found.model };
+        return { id: q._id, text: q.text, status: q.status, answer };
+      }),
+    );
+    return { credits: member.credits, questions };
   },
 });
 
@@ -75,6 +89,7 @@ export const ask = mutation({
     });
     const creditsLeft = await addCredits(ctx, member._id, -1, "ask", questionId);
     await ctx.scheduler.runAfter(ANSWER_WAIT_MS, internal.chat.expire, { questionId });
+    await dispatch(ctx, questionId);
     return { ok: true as const, creditsLeft };
   },
 });
@@ -88,16 +103,40 @@ export const cancel = mutation({
     // 남의 질문인지 없는 질문인지 구분해서 알려 주지 않는다.
     if (!question || question.askerId !== member._id) throw new Error("질문을 찾을 수 없습니다.");
     await closeWithRefund(ctx, question, "cancelled");
+    if (question.assignmentId) await withdraw(ctx, question.assignmentId);
     return null;
   },
 });
 
+/** 받은 답을 신고한다. 신고한 사람 화면에서 바로 숨긴다. */
+export const reportAnswer = mutation({
+  args: { session: v.string(), questionId: v.id("questions"), reason: reportReason },
+  returns: v.null(),
+  handler: async (ctx, { session, questionId, reason }) => {
+    const member = await requireMember(ctx, session);
+    const question = await ctx.db.get("questions", questionId);
+    if (!question || question.askerId !== member._id) throw new Error("질문을 찾을 수 없습니다.");
+    const answer = question.answerId && (await ctx.db.get("answers", question.answerId));
+    if (!answer || answer.reported) return null;
+    await ctx.db.patch("answers", answer._id, { reported: true });
+    await fileReport(ctx, {
+      reporterId: member._id,
+      targetId: answer.memberId,
+      questionId,
+      kind: "answer",
+      reason,
+    });
+    return null;
+  },
+});
+
+/** 10분이 지났다. 누가 답을 쓰는 중이면 그 60초가 끝날 때 matching.release가 정리한다. */
 export const expire = internalMutation({
   args: { questionId: v.id("questions") },
   returns: v.null(),
   handler: async (ctx, { questionId }) => {
     const question = await ctx.db.get("questions", questionId);
-    if (question) await closeWithRefund(ctx, question, "expired");
+    if (question?.status === "waiting") await closeWithRefund(ctx, question, "expired");
     return null;
   },
 });
