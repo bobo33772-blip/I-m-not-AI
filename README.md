@@ -9,6 +9,7 @@ AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 
 | [docs/PLAN.md](docs/PLAN.md) | 기획, 화면, 데이터 모델, 배정 방식, 구현 순서 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 무엇을 왜 골랐는지, 누가 정했는지 |
 | [docs/LEGAL.md](docs/LEGAL.md) | 아이디어 출처와 법적 검토 |
+| [docs/REVIEW.md](docs/REVIEW.md) | 3단계까지 점검한 결과와 고칠 순서 |
 
 ## 진행 상황
 
