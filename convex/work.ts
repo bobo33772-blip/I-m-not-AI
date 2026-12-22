@@ -1,14 +1,15 @@
 import { v } from "convex/values";
+import { screenDrawing } from "../lib/drawing";
 import { screenModel } from "../lib/model";
 import { LEAVE_GRACE_MS, screenAnswer } from "../lib/rules";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { addCredits } from "./model/credits";
-import { endShift, findSignal, findWaiter, makeAvailable, release } from "./model/matching";
+import { endShift, findSignal, findWaiter, makeAvailable, matchAll, release } from "./model/matching";
 import { fileReport } from "./model/reports";
 import { findMember, requireMember } from "./model/session";
-import { model, reportReason } from "./schema";
+import { model, reportReason, stroke } from "./schema";
 
 /** 답변자 화면에 필요한 것. 질문은 지금 맡은 하나만 준다. */
 export const state = query({
@@ -161,6 +162,15 @@ export const leaveIfSilent = internalMutation({
   },
 });
 
+export const match = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await matchAll(ctx);
+    return null;
+  },
+});
+
 /** 60초가 지났다. 자리를 비웠을 수 있어서 이 답변자는 다시 누를 때까지 쉬게 한다. */
 export const timeout = internalMutation({
   args: { assignmentId: v.id("assignments") },
@@ -201,7 +211,11 @@ async function currentJob(
 }
 
 export const answer = mutation({
-  args: { session: v.string(), assignmentId: v.id("assignments"), text: v.string() },
+  args: {
+    session: v.string(),
+    assignmentId: v.id("assignments"),
+    content: v.union(v.object({ text: v.string() }), v.object({ strokes: v.array(stroke) })),
+  },
   returns: v.union(
     v.literal("ok"),
     v.literal("late"),
@@ -210,18 +224,23 @@ export const answer = mutation({
     v.literal("crisis"),
     v.literal("banned"),
     v.literal("contact"),
+    v.literal("too_big"),
+    v.literal("broken"),
   ),
-  handler: async (ctx, { session, assignmentId, text }) => {
+  handler: async (ctx, { session, assignmentId, content }) => {
     const job = await currentJob(ctx, session, assignmentId);
     if (!job?.member.model) return "late";
-    const rejected = screenAnswer(text);
+    const rejected =
+      "text" in content ? screenAnswer(content.text) : screenDrawing(content.strokes);
     if (rejected) return rejected;
 
     const { member, waiter, assignment } = job;
     const answerId = await ctx.db.insert("answers", {
       questionId: assignment.questionId,
       memberId: member._id,
-      text: text.trim(),
+      ...("text" in content
+        ? { text: content.text.trim() }
+        : { text: null, drawingId: await ctx.db.insert("drawings", { strokes: content.strokes }) }),
       model: job.member.model,
       reported: false,
     });

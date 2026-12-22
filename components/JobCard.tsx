@@ -1,21 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { DrawingRejection, Stroke } from "@/lib/drawing";
 import {
   ANSWER_LIMIT_MS,
   MAX_ANSWER_LENGTH,
   type AnswerRejection,
   type ReportReason,
 } from "@/lib/rules";
+import type { AnswerContent } from "@/lib/useWork";
 import { ReportDialog } from "./dialogs";
+import { DrawingPad } from "./DrawingPad";
 
-const ERRORS: Record<AnswerRejection | "late" | "failed", string> = {
-  empty: "답을 써 주세요.",
+type Refusal = AnswerRejection | DrawingRejection | "late";
+
+const ERRORS: Record<Refusal | "failed", string> = {
+  empty: "답이 비어 있습니다.",
   too_long: `답은 ${MAX_ANSWER_LENGTH}자까지 쓸 수 있습니다.`,
   banned: "욕설, 혐오, 성적인 표현이 있어서 보내지 않았습니다. 고쳐서 다시 보내 주세요.",
   contact: "전화번호, 이메일, 링크, 메신저 아이디는 보낼 수 없습니다. 빼고 다시 보내 주세요.",
   crisis:
     "자해와 관련된 표현이 있어서 보내지 않았습니다. 힘든 일이 있으면 109나 1577-0199로 전화하세요. 24시간 받습니다.",
+  too_big: "그림이 너무 복잡합니다. 전체 지우기를 누르고 다시 그려 주세요.",
+  broken: "그림을 읽지 못했습니다. 전체 지우기를 누르고 다시 그려 주세요.",
   late: "시간이 지나 보내지 못했습니다.",
   failed: "보내지 못했습니다. 다시 눌러 주세요.",
 };
@@ -30,22 +37,26 @@ export function JobCard({
   text: string;
   deadline: number;
   serverNow: () => number;
-  onAnswer: (text: string) => Promise<"ok" | "late" | AnswerRejection>;
+  onAnswer: (content: AnswerContent) => Promise<"ok" | Refusal>;
   onSkip: (report: ReportReason | null) => Promise<unknown>;
 }) {
+  // 글과 그림을 오가도 쓰던 것이 남는다.
+  const [mode, setMode] = useState<"text" | "drawing">("text");
   const [draft, setDraft] = useState("");
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [error, setError] = useState<keyof typeof ERRORS | null>(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
   const left = useSecondsLeft(deadline, serverNow);
   const over = left <= 0;
+  const empty = mode === "text" ? !draft.trim() : strokes.length === 0;
 
   async function send() {
-    if (busy || over || !draft.trim()) return;
+    if (busy || over || empty) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await onAnswer(draft);
+      const result = await onAnswer(mode === "text" ? { text: draft } : { strokes });
       if (result !== "ok") setError(result);
     } catch {
       setError("failed");
@@ -77,15 +88,42 @@ export function JobCard({
         </div>
       </div>
       <p className="job-text">{text}</p>
+      <div className="modes" role="group" aria-label="답변 방식">
+        {(["text", "drawing"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="chip"
+            aria-pressed={mode === m}
+            onClick={() => {
+              setMode(m);
+              setError(null);
+            }}
+          >
+            {m === "text" ? "글로 답하기" : "그림으로 답하기"}
+          </button>
+        ))}
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
+        {mode === "drawing" && (
+          <DrawingPad
+            strokes={strokes}
+            disabled={busy || over}
+            onChange={(next) => {
+              setStrokes(next);
+              setError(null);
+            }}
+          />
+        )}
         <textarea
           // 질문이 오면 바로 쓸 수 있어야 한다. 60초밖에 없다.
           autoFocus
+          hidden={mode === "drawing"}
           rows={5}
           value={draft}
           maxLength={MAX_ANSWER_LENGTH}
@@ -102,20 +140,22 @@ export function JobCard({
             }
           }}
         />
-        <p className="hint">
-          연락처와 개인정보는 적지 마세요.
-          <span>
-            {draft.length}/{MAX_ANSWER_LENGTH}
-          </span>
-        </p>
         {error && (
           <p className="error" role="alert">
             {ERRORS[error]}
           </p>
         )}
-        <button className="btn primary" disabled={busy || over || !draft.trim()}>
+        <button className="btn primary" disabled={busy || over || empty}>
           답변 보내기
         </button>
+        <p className="hint">
+          연락처와 개인정보는 적지 마세요.
+          {mode === "text" && (
+            <span>
+              {draft.length}/{MAX_ANSWER_LENGTH}
+            </span>
+          )}
+        </p>
       </form>
       <div className="job-actions">
         <button className="link" disabled={busy || over} onClick={() => void skip(null)}>

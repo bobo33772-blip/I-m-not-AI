@@ -4,10 +4,13 @@ import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { Stroke } from "./drawing";
 import type { Model } from "./model";
 import { SIGNAL_EVERY_MS, type ReportReason } from "./rules";
 import { useSession } from "./session";
 import { useStart } from "./useStart";
+
+export type AnswerContent = { text: string } | { strokes: Stroke[] };
 
 /** 창이 닫히는 중에는 웹소켓으로 보낼 수 없어서 HTTP로 알린다. */
 function tellLeaving(session: string, page: string) {
@@ -90,8 +93,8 @@ export function useWork() {
     saveModel: (model: Model) => saveModel({ session: need(), model }),
     clockIn: () => clockIn({ session: need(), page: page.current }),
     clockOut: () => clockOut({ session: need() }),
-    answer: (assignmentId: Id<"assignments">, text: string) =>
-      answer({ session: need(), assignmentId, text }),
+    answer: (assignmentId: Id<"assignments">, content: AnswerContent) =>
+      answer({ session: need(), assignmentId, content }),
     skip: (assignmentId: Id<"assignments">, report: ReportReason | null) =>
       skip({ session: need(), assignmentId, report }),
   };

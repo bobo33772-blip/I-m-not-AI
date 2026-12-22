@@ -3,10 +3,10 @@ import { ANSWER_WAIT_MS, screenQuestion } from "../lib/rules";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { addCredits, closeWithRefund } from "./model/credits";
-import { dispatch, withdraw } from "./model/matching";
+import { enqueue, withdraw } from "./model/matching";
 import { fileReport } from "./model/reports";
 import { findMember, requireMember } from "./model/session";
-import { model, questionStatus, reportReason } from "./schema";
+import { model, questionStatus, reportReason, stroke } from "./schema";
 
 const HISTORY = 50;
 
@@ -23,7 +23,12 @@ export const state = query({
           text: v.string(),
           status: questionStatus,
           // 신고한 답은 내용 없이 "reported"만 보낸다.
-          answer: v.union(v.null(), v.literal("reported"), v.object({ text: v.string(), model })),
+          // 그림 답변은 text가 null이고, 그림은 drawing으로 따로 받는다.
+          answer: v.union(
+            v.null(),
+            v.literal("reported"),
+            v.object({ text: v.union(v.string(), v.null()), model }),
+          ),
         }),
       ),
     }),
@@ -46,6 +51,20 @@ export const state = query({
       }),
     );
     return { credits: member.credits, questions };
+  },
+});
+
+/** 내 질문이 받은 그림. 신고한 그림은 주지 않는다. */
+export const drawing = query({
+  args: { session: v.string(), questionId: v.id("questions") },
+  returns: v.union(v.null(), v.array(stroke)),
+  handler: async (ctx, { session, questionId }) => {
+    const member = await findMember(ctx, session);
+    const question = await ctx.db.get("questions", questionId);
+    if (!member || !question?.answerId || question.askerId !== member._id) return null;
+    const answer = await ctx.db.get("answers", question.answerId);
+    if (!answer?.drawingId || answer.reported) return null;
+    return (await ctx.db.get("drawings", answer.drawingId))?.strokes ?? null;
   },
 });
 
@@ -89,7 +108,7 @@ export const ask = mutation({
     });
     const creditsLeft = await addCredits(ctx, member._id, -1, "ask", questionId);
     await ctx.scheduler.runAfter(ANSWER_WAIT_MS, internal.chat.expire, { questionId });
-    await dispatch(ctx, questionId);
+    await enqueue(ctx, questionId);
     return { ok: true as const, creditsLeft };
   },
 });

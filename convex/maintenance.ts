@@ -7,7 +7,7 @@ const BATCH = 100;
 /** 질문 하나에 딸린 기록은 이보다 적다. 10분 동안 거쳐 갈 수 있는 답변자 수로 정해진다. */
 const PER_QUESTION = 200;
 
-/** 30일이 지난 질문과 거기 딸린 답변, 배정, 신고를 지운다. 양이 많으면 나눠서 이어 지운다. */
+/** 30일이 지난 질문과 거기 딸린 답변, 그림, 배정, 신고를 지운다. 양이 많으면 나눠서 이어 지운다. */
 export const purgeOldQuestions = internalMutation({
   args: {},
   returns: v.null(),
@@ -27,7 +27,11 @@ export const purgeOldQuestions = internalMutation({
         .withIndex("by_questionId_and_reporterId", (q) => q.eq("questionId", questionId))
         .take(PER_QUESTION);
       for (const row of reports) await ctx.db.delete("reports", row._id);
-      if (answerId) await ctx.db.delete("answers", answerId);
+      if (answerId) {
+        const answer = await ctx.db.get("answers", answerId);
+        if (answer?.drawingId) await ctx.db.delete("drawings", answer.drawingId);
+        await ctx.db.delete("answers", answerId);
+      }
       await ctx.db.delete("questions", questionId);
     }
     if (old.length === BATCH) {

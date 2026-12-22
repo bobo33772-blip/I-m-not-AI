@@ -9,8 +9,11 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { closeWithRefund } from "./credits";
 
 /**
- * 질문과 답변자를 잇는다. 모두 부른 함수의 트랜잭션 안에서 돈다.
- * 질문이 waiting이 되면 dispatch를, 답변자가 available이 되면 findWork를 부른다.
+ * 질문과 답변자를 잇는다.
+ *
+ * 질문이 waiting이 되거나 답변자가 available이 되면 requestMatch로 짝짓기를 예약한다.
+ * 부른 함수 안에서 바로 짝짓지 않는다. 여럿이 동시에 답을 끝내면 모두 같은 질문을 잡으려다
+ * 부딪쳐서 답변 저장까지 실패한다. 예약한 함수는 부딪쳐도 Convex가 끝까지 다시 돌린다.
  */
 
 const SCAN = 50;
@@ -58,25 +61,51 @@ async function assign(ctx: MutationCtx, question: Doc<"questions">, waiter: Doc<
   await ctx.scheduler.runAt(deadline, internal.work.timeout, { assignmentId });
 }
 
-/** 기다리는 질문을 가장 오래 기다린 답변자에게 준다. 아무도 없으면 질문은 계속 기다린다. */
-export async function dispatch(ctx: MutationCtx, questionId: Id<"questions">) {
-  const question = await ctx.db.get("questions", questionId);
-  if (question?.status !== "waiting") return;
-  const waiters = await ctx.db
+async function requestMatch(ctx: MutationCtx) {
+  await ctx.scheduler.runAfter(0, internal.work.match, {});
+}
+
+/** 오래된 질문부터, 오래 기다린 답변자에게 하나씩 준다. 짝이 없는 쪽은 계속 기다린다. */
+export async function matchAll(ctx: MutationCtx) {
+  const waiters: Doc<"waiters">[] = [];
+  const available = await ctx.db
     .query("waiters")
     .withIndex("by_state_and_since", (q) => q.eq("state", "available"))
     .take(SCAN);
-  for (const waiter of waiters) {
+  if (available.length === 0) return;
+  const questions = await ctx.db
+    .query("questions")
+    .withIndex("by_status", (q) => q.eq("status", "waiting"))
+    .take(SCAN);
+  if (questions.length === 0) return;
+
+  for (const waiter of available) {
     const signal = await findSignal(ctx, waiter.memberId);
-    if (!signal || Date.now() - signal.lastSeen > SILENT_AFTER_MS) {
-      await ctx.db.patch("waiters", waiter._id, { state: "paused", notice: "silent" });
-    } else if (await canTake(ctx, waiter.memberId, question)) {
-      return await assign(ctx, question, waiter);
-    }
+    if (signal && Date.now() - signal.lastSeen <= SILENT_AFTER_MS) waiters.push(waiter);
+    else await ctx.db.patch("waiters", waiter._id, { state: "paused", notice: "silent" });
   }
+
+  for (const question of questions) {
+    for (const [i, waiter] of waiters.entries()) {
+      if (await canTake(ctx, waiter.memberId, question)) {
+        await assign(ctx, question, waiter);
+        waiters.splice(i, 1);
+        break;
+      }
+    }
+    if (waiters.length === 0) break;
+  }
+  // 한 번에 보는 수를 넘겼으면 나머지를 이어서 본다. 대기 중인 사람이 줄어들어서 끝이 있다.
+  if (available.length === SCAN && waiters.length < SCAN) await requestMatch(ctx);
 }
 
-/** 답변자를 대기로 돌리고, 밀린 질문이 있으면 오래된 것부터 바로 준다. */
+/** 새 질문을 대기열에 넣는다. */
+export async function enqueue(ctx: MutationCtx, questionId: Id<"questions">) {
+  await ctx.db.patch("questions", questionId, { status: "waiting", assignmentId: undefined });
+  await requestMatch(ctx);
+}
+
+/** 답변자를 대기로 돌린다. 밀린 질문이 있으면 곧바로 온다. */
 export async function makeAvailable(
   ctx: MutationCtx,
   waiterId: Id<"waiters">,
@@ -88,14 +117,7 @@ export async function makeAvailable(
     assignmentId: null,
     notice,
   });
-  const waiter = (await ctx.db.get("waiters", waiterId))!;
-  const questions = await ctx.db
-    .query("questions")
-    .withIndex("by_status", (q) => q.eq("status", "waiting"))
-    .take(SCAN);
-  for (const question of questions) {
-    if (await canTake(ctx, waiter.memberId, question)) return await assign(ctx, question, waiter);
-  }
+  await requestMatch(ctx);
 }
 
 /** 답을 못 받고 끝난 배정을 닫고 질문을 다음 사람에게 넘긴다. 10분이 지났으면 환불한다. */
@@ -110,8 +132,7 @@ export async function release(
   if (Date.now() >= question._creationTime + ANSWER_WAIT_MS) {
     return await closeWithRefund(ctx, question, "expired");
   }
-  await ctx.db.patch("questions", question._id, { status: "waiting", assignmentId: undefined });
-  await dispatch(ctx, question._id);
+  await enqueue(ctx, question._id);
 }
 
 /** 일을 그만둔다. 받아 둔 질문은 다음 사람에게 간다. */

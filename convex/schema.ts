@@ -23,6 +23,9 @@ export const model = v.object({
   strengths: v.array(strength),
 });
 
+/** 그림의 획. points는 x, y를 번갈아 담은 16비트 정수다(lib/drawing.ts). */
+export const stroke = v.object({ color: v.number(), size: v.number(), points: v.bytes() });
+
 export const reportReason = v.union(...REPORT_REASONS.map((reason) => v.literal(reason)));
 
 export default defineSchema({
@@ -96,12 +99,17 @@ export default defineSchema({
   answers: defineTable({
     questionId: v.id("questions"),
     memberId: v.id("members"),
-    text: v.string(),
+    /** 그림으로 답했으면 null이다. */
+    text: v.union(v.string(), v.null()),
+    drawingId: v.optional(v.id("drawings")),
     /** 답할 때의 모델. 나중에 이름을 바꿔도 이 답은 그대로다. */
     model,
     /** 질문자가 신고했다. 질문자 화면에서 숨긴다. */
     reported: v.boolean(),
   }),
+
+  // 그림은 최대 20KB쯤 된다. 채팅 목록을 읽을 때마다 같이 읽지 않게 나눴다.
+  drawings: defineTable({ strokes: v.array(stroke) }),
 
   reports: defineTable({
     reporterId: v.id("members"),

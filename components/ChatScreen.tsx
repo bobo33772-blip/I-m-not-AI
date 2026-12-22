@@ -3,12 +3,14 @@
 import { useConvexConnectionState } from "convex/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { NAMELESS } from "@/lib/model";
 import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
 import { checkText, type PiiKind } from "@/lib/safety";
 import { useChat, type ChatQuestion } from "@/lib/useChat";
 import type { Id } from "@/convex/_generated/dataModel";
 import { BoxMascot } from "./BoxMascot";
 import { CreditDialog, PiiDialog, ReportDialog, WelcomeDialog } from "./dialogs";
+import { DrawingView } from "./DrawingView";
 import { ModelCard } from "./ModelCard";
 
 const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
@@ -234,7 +236,11 @@ function Turn({
           <BoxMascot size={52} />
           <div>
             <ModelCard model={answer.model} />
-            <p className="answer">{answer.text}</p>
+            {answer.text === null ? (
+              <DrawingView questionId={question.id} by={answer.model.name ?? NAMELESS} />
+            ) : (
+              <p className="answer">{answer.text}</p>
+            )}
             <button className="link small" onClick={onReport}>
               신고
             </button>

@@ -99,8 +99,8 @@ function Desk({
           text={job.text}
           deadline={job.deadline}
           serverNow={work.serverNow}
-          onAnswer={async (text) => {
-            const result = await work.answer(job.id, text);
+          onAnswer={async (content) => {
+            const result = await work.answer(job.id, content);
             onEarned(result === "ok");
             return result;
           }}

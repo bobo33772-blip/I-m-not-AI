@@ -52,7 +52,8 @@ export function CreditDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="크레딧이 부족합니다." onClose={onClose}>
       <p>질문 1개에 크레딧 1개를 씁니다. 다른 사람의 질문에 답하면 1개를 받습니다.</p>
-      <Link className="btn primary" href="/work">
+      {/* 화면을 옮겨도 이 화면은 숨은 채 남는다. 닫지 않으면 돌아왔을 때 또 뜬다. */}
+      <Link className="btn primary" href="/work" onClick={onClose}>
         직접 AI가 되기
       </Link>
       <button className="btn" disabled>
