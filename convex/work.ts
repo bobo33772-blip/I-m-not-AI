@@ -1,16 +1,26 @@
 import { v } from "convex/values";
-import { screenDrawing } from "../lib/drawing";
+import { screenDrawing, unpack, type Stroke } from "../lib/drawing";
 import { screenModel } from "../lib/model";
 import { LEAVE_GRACE_MS, sameAnswer, screenAnswer } from "../lib/rules";
+import { visible } from "../lib/safety";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { addCredits, closeWithRefund } from "./model/credits";
 import { mayWorry } from "./model/limits";
-import { endShift, findSignal, findWaiter, makeAvailable, matchAll, release } from "./model/matching";
+import {
+  dropSignals,
+  endShift,
+  findSignal,
+  findWaiter,
+  makeAvailable,
+  matchAll,
+  release,
+  touch,
+} from "./model/matching";
 import { fileReport } from "./model/reports";
-import { syncScore } from "./model/scores";
-import { findMember, requireMember } from "./model/session";
+import { syncScores } from "./model/scores";
+import { findMember, requireMember, requireSession, sha256 } from "./model/session";
 import { model, reportReason, stroke } from "./schema";
 
 /** 답변자 화면에 필요한 것. 질문은 지금 맡은 하나만 준다. */
@@ -80,19 +90,15 @@ export const saveModel = mutation({
     const rejected = screenModel(model);
     if (rejected) return rejected;
     await ctx.db.patch("members", member._id, {
-      model: { ...model, name: model.name?.trim() || null },
+      model: { ...model, name: visible(model.name ?? "") || null },
     });
-    await syncScore(ctx, member._id);
+    await syncScores(ctx, member._id);
     return null;
   },
 });
 
-async function touch(ctx: MutationCtx, memberId: Id<"members">, page: string) {
-  const seen = { lastSeen: Date.now(), page: page.slice(0, 32) };
-  const signal = await findSignal(ctx, memberId);
-  if (signal) await ctx.db.patch("signals", signal._id, seen);
-  else await ctx.db.insert("signals", { memberId, ...seen });
-}
+/** 화면이 붙인 번호. 길게 보내도 짧게만 저장한다. */
+const pageId = (page: string) => page.slice(0, 32);
 
 /** 질문을 받기 시작한다. 이미 받고 있으면 아무 일도 하지 않는다. */
 export const clockIn = mutation({
@@ -102,7 +108,7 @@ export const clockIn = mutation({
     const member = await requireMember(ctx, session);
     if (!member.model) throw new Error("모델을 먼저 만들어 주세요.");
     if ((member.blockedUntil ?? 0) > Date.now()) throw new Error("지금은 답변할 수 없습니다.");
-    await touch(ctx, member._id, page);
+    await touch(ctx, await requireSession(ctx, session), pageId(page));
     const waiter = await findWaiter(ctx, member._id);
     if (waiter && waiter.state !== "paused") return null;
     const waiterId =
@@ -124,8 +130,8 @@ export const signal = mutation({
   args: { session: v.string(), page: v.string() },
   returns: v.number(),
   handler: async (ctx, { session, page }) => {
-    const member = await requireMember(ctx, session);
-    if (await findWaiter(ctx, member._id)) await touch(ctx, member._id, page);
+    const current = await requireSession(ctx, session);
+    if (await findWaiter(ctx, current.memberId)) await touch(ctx, current, pageId(page));
     return Date.now();
   },
 });
@@ -146,13 +152,13 @@ export const leaving = mutation({
   args: { session: v.string(), page: v.string() },
   returns: v.null(),
   handler: async (ctx, { session, page }) => {
-    const member = await requireMember(ctx, session);
-    const last = await findSignal(ctx, member._id);
-    if (last?.page === page) {
+    const { memberId } = await requireSession(ctx, session);
+    const last = await findSignal(ctx, memberId, pageId(page));
+    if (last) {
       await ctx.scheduler.runAfter(LEAVE_GRACE_MS, internal.work.leaveIfSilent, {
-        memberId: member._id,
+        memberId,
         lastSeen: last.lastSeen,
-        page,
+        page: last.page,
       });
     }
     return null;
@@ -163,9 +169,8 @@ export const leaveIfSilent = internalMutation({
   args: { memberId: v.id("members"), lastSeen: v.number(), page: v.string() },
   returns: v.null(),
   handler: async (ctx, { memberId, lastSeen, page }) => {
-    const last = await findSignal(ctx, memberId);
-    const waiter = await findWaiter(ctx, memberId);
-    if (waiter && last?.lastSeen === lastSeen && last.page === page) await endShift(ctx, waiter);
+    const last = await findSignal(ctx, memberId, page);
+    if (last?.lastSeen === lastSeen) await dropSignals(ctx, memberId, (s) => s._id === last._id);
     return null;
   },
 });
@@ -218,14 +223,25 @@ async function currentJob(
   return { member, waiter, assignment };
 }
 
-/** 같은 답을 붙여 넣어 크레딧을 버는 것을 막는다. 최근 답 몇 개만 본다. */
-async function isRepeat(ctx: MutationCtx, memberId: Id<"members">, text: string) {
+const hashDrawing = (strokes: Stroke[]) =>
+  sha256(strokes.map((s) => `${s.color},${s.size},${unpack(s.points)}`).join("|"));
+
+/** 같은 답을 되풀이해 크레딧을 버는 것을 막는다. 최근 답 몇 개만 본다. */
+async function isRepeat(
+  ctx: MutationCtx,
+  memberId: Id<"members">,
+  answer: { text: string } | { drawingHash: string },
+) {
   const recent = await ctx.db
     .query("answers")
     .withIndex("by_memberId", (q) => q.eq("memberId", memberId))
     .order("desc")
     .take(5);
-  return recent.some((a) => a.text !== null && sameAnswer(a.text, text));
+  return recent.some((a) =>
+    "text" in answer
+      ? a.text !== null && sameAnswer(a.text, answer.text)
+      : a.drawingHash === answer.drawingHash,
+  );
 }
 
 export const answer = mutation({
@@ -245,6 +261,7 @@ export const answer = mutation({
     v.literal("banned"),
     v.literal("contact"),
     v.literal("too_big"),
+    v.literal("too_simple"),
     v.literal("broken"),
   ),
   handler: async (ctx, { session, assignmentId, content }) => {
@@ -255,13 +272,19 @@ export const answer = mutation({
     if (rejected) return rejected;
 
     const { member, waiter, assignment } = job;
-    if ("text" in content && (await isRepeat(ctx, member._id, content.text))) return "repeat";
+    const made =
+      "text" in content
+        ? { text: content.text.trim() }
+        : { drawingHash: await hashDrawing(content.strokes) };
+    if (await isRepeat(ctx, member._id, made)) return "repeat";
     const answerId = await ctx.db.insert("answers", {
       questionId: assignment.questionId,
       memberId: member._id,
-      ...("text" in content
-        ? { text: content.text.trim() }
-        : { text: null, drawingId: await ctx.db.insert("drawings", { strokes: content.strokes }) }),
+      text: null,
+      ...made,
+      ...("strokes" in content && {
+        drawingId: await ctx.db.insert("drawings", { strokes: content.strokes }),
+      }),
       model: job.member.model,
       reported: false,
     });

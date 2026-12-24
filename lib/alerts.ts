@@ -44,10 +44,23 @@ function subscribe(listener: () => void) {
 
 let audio: AudioContext | null = null;
 
-/** 브라우저는 사용자가 한 번 누르기 전에는 소리를 막는다. 처음 누를 때 풀어 둔다. */
+/**
+ * 브라우저는 사용자가 한 번 누르기 전에는 소리를 막는다. 처음 누를 때 풀어 둔다.
+ * 손가락은 화면에서 뗄 때부터 누른 것으로 쳐서 pointerdown에서는 풀리지 않는다.
+ */
+const TOUCHES = ["pointerup", "touchend", "click", "keydown"] as const;
+
 function unlock() {
   audio ??= new AudioContext();
-  if (audio.state === "suspended") void audio.resume().catch(() => {});
+  // 아이폰은 전화가 오거나 화면이 잠기면 suspended가 아니라 interrupted로 멈춘다.
+  if (audio.state !== "running") void audio.resume().catch(() => {});
+}
+
+/** 멈춰 있으면 다시 켜 보고 울린다. 한참 뒤에 켜지면 이미 늦은 알림이라 울리지 않는다. */
+async function sound(ctx: AudioContext) {
+  const asked = Date.now();
+  if (ctx.state !== "running") await ctx.resume();
+  if (Date.now() - asked < 1000) beep(ctx);
 }
 
 function beep(ctx: AudioContext) {
@@ -66,7 +79,7 @@ function beep(ctx: AudioContext) {
 }
 
 export function ring(alerts: Alert[] = ["sound", "vibrate"]) {
-  if (alerts.includes("sound") && isOn("sound") && audio?.state === "running") beep(audio);
+  if (alerts.includes("sound") && isOn("sound") && audio) void sound(audio).catch(() => {});
   // 진동도 화면을 한 번 누른 뒤에만 된다.
   const touched = navigator.userActivation?.hasBeenActive ?? true;
   if (alerts.includes("vibrate") && isOn("vibrate") && touched) navigator.vibrate?.([120, 60, 120]);
@@ -81,11 +94,9 @@ export function useAlerts() {
     () => true,
   );
   useEffect(() => {
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
+    for (const type of TOUCHES) window.addEventListener(type, unlock);
     return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
+      for (const type of TOUCHES) window.removeEventListener(type, unlock);
     };
   }, []);
   return {

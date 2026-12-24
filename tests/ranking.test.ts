@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import type { Model } from "../lib/model";
+import { LEAVE_GRACE_MS } from "../lib/rules";
 import { CODE_TTL_MS } from "../lib/transfer";
 import { weekOf } from "../lib/week";
 
@@ -146,6 +147,32 @@ describe("랭킹", () => {
     expect(await names()).toEqual([["새 이름", 1]]);
   });
 
+  it("이름을 비우거나 답변이 막히면 지난주 랭킹에서도 빠진다", async () => {
+    const { t, person, worker, talk, names } = setup();
+    const [asker, a, b] = [await person(), await worker("본명"), await worker("막힐상자")];
+    for (const to of [a, b]) {
+      await talk(asker, to);
+      await asker.laugh();
+    }
+    const week = weekOf(Date.now());
+    vi.setSystemTime(WEDNESDAY + 7 * DAY);
+    expect(await names(week)).toHaveLength(2);
+    // 보이지 않는 글자만 넣은 이름도 비운 것이다.
+    for (const name of [null, "\u3164\u3164"]) {
+      await t.mutation(api.work.saveModel, { session: a.session, model: model("본명") });
+      expect(await names(week)).toHaveLength(2);
+      await t.mutation(api.work.saveModel, { session: a.session, model: model(name) });
+      expect(await names(week)).toEqual([["막힐상자", 1]]);
+    }
+    for (let i = 0; i < 3; i++) {
+      const p = await person();
+      await talk(p, b);
+      const args = { session: p.session, questionId: (await p.last()).id, reason: "욕설, 혐오" as const };
+      await p.from.mutation(api.chat.reportAnswer, args);
+    }
+    expect(await names(week)).toEqual([]);
+  });
+
   it("답변이 막히면 빠지고, 이의가 받아들여지면 돌아온다", async () => {
     const { t, person, worker, talk, names } = setup();
     const a = await worker("상자1호");
@@ -280,16 +307,110 @@ describe("이전 코드", () => {
     expect((await asker.last()).status).toBe("waiting");
   });
 
+  /** other를 owner와 같은 회원으로 잇는다. */
+  async function link(t: ReturnType<typeof setup>["t"], owner: string, other: string) {
+    const code = await make(t, owner);
+    expect(await t.mutation(api.transfer.redeem, { session: other, code })).toBe("ok");
+  }
+  const signal = (t: ReturnType<typeof setup>["t"], session: string, page: string) =>
+    t.mutation(api.work.signal, { session, page });
+  const phase = async (t: ReturnType<typeof setup>["t"], session: string) =>
+    (await t.query(api.work.state, { session }))?.phase;
+
   it("다른 기기를 끊으면 그 기기는 처음 온 사람이 된다", async () => {
     const { t, person } = setup();
     const [old, fresh] = [await person(), await person()];
-    const code = await make(t, old.session);
-    await t.mutation(api.transfer.redeem, { session: fresh.session, code });
+    await link(t, old.session, fresh.session);
+    expect(await old.me()).toMatchObject({ devices: 2, laterDevices: 1 });
     const extra = await make(t, old.session);
-    await t.mutation(api.transfer.disconnectOthers, { session: old.session });
-    expect(await old.me()).toMatchObject({ devices: 1 });
+    await t.mutation(api.transfer.disconnectLater, { session: old.session });
+    expect(await old.me()).toMatchObject({ devices: 1, laterDevices: 0 });
     expect(await fresh.me()).toBeNull();
     const late = await person();
     expect(await t.mutation(api.transfer.redeem, { session: late.session, code: extra })).toBe("invalid");
+  });
+
+  it("코드로 들어온 브라우저는 먼저 쓰던 브라우저를 끊지 못한다", async () => {
+    const { t, person, pass } = setup();
+    // 코드를 받은 쪽이 서비스를 더 일찍 쓰기 시작했어도 마찬가지다.
+    const thief = await person();
+    await pass(1000);
+    const [owner, accomplice] = [await person(), await person()];
+    await pass(1000);
+    await link(t, owner.session, thief.session);
+    await pass(1000);
+    await link(t, thief.session, accomplice.session);
+    expect(await thief.me()).toMatchObject({ devices: 3, laterDevices: 1 });
+    await t.mutation(api.transfer.disconnectLater, { session: thief.session });
+    expect(await owner.me()).toMatchObject({ devices: 2, laterDevices: 1 });
+    // 주인은 언제든 되찾는다.
+    await t.mutation(api.transfer.disconnectLater, { session: owner.session });
+    expect(await thief.me()).toBeNull();
+    expect(await owner.me()).toMatchObject({ devices: 1 });
+  });
+
+  it("끊은 기기가 받아 둔 질문은 바로 넘어가고, 빈자리로 새 질문이 가지 않는다", async () => {
+    const { t, person, worker, pass } = setup();
+    const [phone, laptop, asker] = [await worker(), await person(), await person()];
+    await link(t, phone.session, laptop.session);
+    await t.mutation(api.work.clockIn, { session: laptop.session, page: "laptop" });
+    const ask = { session: asker.session, text: "질문", piiConfirmed: false };
+    await asker.from.mutation(api.chat.ask, ask);
+    await pass(0);
+    expect((await asker.last()).status).toBe("assigned");
+    await t.mutation(api.transfer.disconnectLater, { session: phone.session });
+    await pass(0);
+    expect((await asker.last()).status).toBe("waiting");
+    expect(await phase(t, phone.session)).toBe("off");
+  });
+
+  it("다른 기기를 끊어도 이 브라우저에서 하던 일은 남는다", async () => {
+    const { t, person, worker, pass } = setup();
+    const [laptop, phone] = [await worker(), await person()];
+    await link(t, laptop.session, phone.session);
+    await t.mutation(api.work.clockIn, { session: laptop.session, page: "laptop" });
+    await signal(t, phone.session, "phone");
+    await t.mutation(api.transfer.disconnectLater, { session: laptop.session });
+    await pass(0);
+    expect(await phase(t, laptop.session)).toBe("available");
+  });
+
+  it("한 기기에서 화면을 닫아도 다른 기기에서 쓰던 답은 남는다. 모두 닫으면 넘어간다", async () => {
+    const { t, person, worker, pass } = setup();
+    const [laptop, phone, asker] = [await worker(), await person(), await person()];
+    await link(t, laptop.session, phone.session);
+    await t.mutation(api.work.clockIn, { session: laptop.session, page: "laptop" });
+    const ask = { session: asker.session, text: "질문", piiConfirmed: false };
+    await asker.from.mutation(api.chat.ask, ask);
+    await pass(0);
+    await signal(t, phone.session, "phone");
+    await t.mutation(api.work.leaving, { session: phone.session, page: "phone" });
+    await pass(LEAVE_GRACE_MS);
+    expect((await asker.last()).status).toBe("assigned");
+    expect(await phase(t, laptop.session)).toBe("busy");
+    await t.mutation(api.work.leaving, { session: laptop.session, page: "laptop" });
+    await pass(LEAVE_GRACE_MS);
+    expect((await asker.last()).status).toBe("waiting");
+    expect(await t.run((ctx) => ctx.db.query("signals").take(5))).toEqual([]);
+  });
+
+  it("같은 회원의 다른 기기가 일하는 중이면, 이 브라우저만 옮겨 가도 그 일은 남는다", async () => {
+    const { t, person, worker, pass } = setup();
+    const [laptop, phone, other] = [await worker(), await person(), await person()];
+    await link(t, laptop.session, phone.session);
+    await t.mutation(api.work.clockIn, { session: laptop.session, page: "laptop" });
+    await signal(t, phone.session, "phone");
+    await link(t, other.session, phone.session);
+    await pass(0);
+    expect(await phase(t, laptop.session)).toBe("available");
+  });
+
+  it("화면을 아무리 많이 열어도 신호 줄은 몇 개만 남는다", async () => {
+    const { t, worker } = setup();
+    const a = await worker();
+    await t.mutation(api.work.clockIn, { session: a.session, page: "0" });
+    for (let i = 1; i < 30; i++) await signal(t, a.session, `${i}`);
+    expect((await t.run((ctx) => ctx.db.query("signals").take(50))).length).toBeLessThanOrEqual(10);
+    expect(await phase(t, a.session)).toBe("available");
   });
 });

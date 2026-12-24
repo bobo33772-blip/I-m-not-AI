@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ring, useAlerts } from "@/lib/alerts";
 import { NAMELESS } from "@/lib/model";
 import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
-import { checkText, type PiiKind } from "@/lib/safety";
+import { checkText, visible, type PiiKind } from "@/lib/safety";
 import { useChat, type ChatQuestion } from "@/lib/useChat";
 import type { Id } from "@/convex/_generated/dataModel";
 import { BoxMascot } from "./BoxMascot";
@@ -47,7 +47,7 @@ export function ChatScreen() {
       return;
     }
     // Enter를 연달아 눌러도 같은 질문이 두 번 가지 않게 한다.
-    if (sending.current || !draft.trim()) return;
+    if (sending.current || !visible(draft)) return;
     sending.current = true;
     let result;
     try {
@@ -170,7 +170,7 @@ export function ChatScreen() {
               }
             }}
           />
-          <button className="btn primary send" disabled={!chat.onboarded || !draft.trim()}>
+          <button className="btn primary send" disabled={!chat.onboarded || !visible(draft)}>
             보내기
           </button>
         </div>

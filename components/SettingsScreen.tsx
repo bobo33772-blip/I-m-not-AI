@@ -69,7 +69,7 @@ export function SettingsScreen() {
                 휴대폰 화면을 끄면 울리지 않습니다. 이 기기에만 저장합니다.
               </p>
             </section>
-            <Transfer settings={settings} devices={me.devices} credits={me.credits} />
+            <Transfer settings={settings} me={me} />
           </div>
         )}
       </main>
@@ -91,12 +91,10 @@ const REDEEM = {
 
 function Transfer({
   settings,
-  devices,
-  credits,
+  me: { credits, devices, laterDevices },
 }: {
   settings: Settings;
-  devices: number;
-  credits: number;
+  me: NonNullable<Settings["me"]>;
 }) {
   const [made, setMade] = useState<{ code: string; expiresAt: number } | "too_many" | "failed" | null>(
     null,
@@ -144,7 +142,8 @@ function Transfer({
               hour: "numeric",
               minute: "2-digit",
             })}
-            까지 한 번 쓸 수 있습니다. <b>남에게 주지 마세요.</b> 받은 사람이 내 질문을 모두 볼 수 있습니다.
+            까지 한 번 쓸 수 있습니다. <b>남에게 주지 마세요.</b> 받은 사람이 내 질문을 모두 보고 크레딧도 쓸
+            수 있습니다.
           </p>
         </div>
       ) : (
@@ -208,14 +207,22 @@ function Transfer({
 
       {devices > 1 && (
         <div className="devices">
-          <p>지금 브라우저 {devices}곳에서 쓰고 있습니다.</p>
-          <button
-            className="link"
-            disabled={busy}
-            onClick={() => void run(async () => void (await settings.disconnectOthers()), () => setResult("failed"))}
-          >
-            여기만 남기고 모두 끊기
-          </button>
+          <p>
+            지금 브라우저 {devices}곳에서 쓰고 있습니다.
+            {laterDevices < devices - 1 &&
+              " 여기보다 먼저 쓰던 브라우저는 여기서 끊을 수 없습니다."}
+          </p>
+          {laterDevices > 0 && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => void (await settings.disconnectLater()), () => setResult("failed"))
+              }
+            >
+              여기보다 나중에 이은 {laterDevices}곳 끊기
+            </button>
+          )}
         </div>
       )}
 

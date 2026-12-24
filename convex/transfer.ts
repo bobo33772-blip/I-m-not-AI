@@ -4,8 +4,8 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
 import { mayMakeCode, mayUseCode } from "./model/limits";
-import { endShift, findWaiter } from "./model/matching";
-import { findSession, requireMember, sha256 } from "./model/session";
+import { dropSession } from "./model/matching";
+import { linkedAt, requireMember, requireSession, sha256 } from "./model/session";
 
 const hashCode = (code: string) => sha256(`transfer:${code}`);
 
@@ -58,8 +58,7 @@ export const redeem = mutation({
     v.literal("too_many"),
   ),
   handler: async (ctx, { session, code }) => {
-    const current = await findSession(ctx, session);
-    if (!current) throw new Error("먼저 시작하기를 눌러 주세요.");
+    const current = await requireSession(ctx, session);
     if (!(await mayUseCode(ctx))) return "too_many";
     const codeHash = await hashCode(cleanCode(code));
     const found = await ctx.db
@@ -69,27 +68,35 @@ export const redeem = mutation({
     if (!found || found.expiresAt <= Date.now()) return "invalid";
     if (found.memberId === current.memberId) return "same";
 
-    // 이 브라우저의 예전 회원이 질문을 맡고 있었으면 다른 사람에게 넘긴다.
-    const waiter = await findWaiter(ctx, current.memberId);
-    if (waiter) await endShift(ctx, waiter);
-    await ctx.db.patch("sessions", current._id, { memberId: found.memberId });
+    // 이 브라우저가 예전 회원으로 질문을 맡고 있었으면 다른 사람에게 넘긴다.
+    await dropSession(ctx, current);
+    await ctx.db.patch("sessions", current._id, {
+      memberId: found.memberId,
+      linkedAt: Date.now(),
+    });
     await ctx.db.delete("transferCodes", found._id);
     return "ok";
   },
 });
 
-/** 코드가 남의 손에 들어갔을 때 쓴다. 지금 브라우저만 남기고 모두 끊는다. */
-export const disconnectOthers = mutation({
+/**
+ * 코드가 남의 손에 들어갔을 때 쓴다. 지금 브라우저보다 나중에 이어진 브라우저를 모두 끊는다.
+ * 먼저 이어진 브라우저는 끊지 못한다. 끊을 수 있으면 코드를 받은 사람이 주인을 내쫓는다.
+ */
+export const disconnectLater = mutation({
   args: { session: v.string() },
   returns: v.null(),
   handler: async (ctx, { session }) => {
-    const current = await findSession(ctx, session);
-    if (!current) throw new Error("먼저 시작하기를 눌러 주세요.");
+    const current = await requireSession(ctx, session);
     const sessions = await ctx.db
       .query("sessions")
       .withIndex("by_memberId", (q) => q.eq("memberId", current.memberId))
       .take(500);
-    for (const s of sessions) if (s._id !== current._id) await ctx.db.delete("sessions", s._id);
+    for (const s of sessions) {
+      if (linkedAt(s) <= linkedAt(current)) continue;
+      await dropSession(ctx, s);
+      await ctx.db.delete("sessions", s._id);
+    }
     const code = await findCode(ctx, current.memberId);
     if (code) await ctx.db.delete("transferCodes", code._id);
     return null;

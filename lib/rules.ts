@@ -1,4 +1,4 @@
-import { checkText, hasContact, type PiiKind } from "./safety";
+import { checkText, hasContact, visible, type PiiKind } from "./safety";
 
 /** 화면과 서버가 같이 쓰는 규칙. 크레딧을 실제로 바꾸는 일은 convex/에서만 한다. */
 
@@ -34,7 +34,7 @@ export function screenQuestion(input: {
   credits: number;
   piiConfirmed: boolean;
 }): Rejection | null {
-  const text = input.text.trim();
+  const text = visible(input.text);
   if (!text) return { ok: false, reason: "empty" };
   if (text.length > MAX_QUESTION_LENGTH) return { ok: false, reason: "too_long" };
 
@@ -51,16 +51,20 @@ export function screenQuestion(input: {
 
 export type AnswerRejection = "empty" | "too_short" | "too_long" | "crisis" | "banned" | "contact";
 
-/** 띄어쓰기, 문장 부호, "ㅋㅋ" 같은 낱자를 뺀 알맹이. */
-const core = (text: string) => text.replace(/[\s\p{P}\p{S}ㄱ-ㅎㅏ-ㅣ]/gu, "");
-const EMOJI = /\p{Extended_Pictographic}/u;
+/** 띄어쓰기, 문장 부호, "ㅋㅋ" 같은 낱자, 한글 채움 문자처럼 보이지 않는 글자를 뺀 알맹이. */
+const core = (text: string) =>
+  text.replace(/[\s\p{P}\p{S}\p{C}\p{Default_Ignorable_Code_Point}ㄱ-ㅎㅏ-ㅣ]/gu, "");
+/** 들어 있는 이모지의 종류. 이모지도 기호라서 알맹이에는 남지 않는다. */
+const emojis = (text: string) =>
+  [...new Set(text.match(/\p{Extended_Pictographic}/gu))].join("");
 
-/** 문장 부호나 띄어쓰기만 바꾼 답은 같은 답으로 본다. */
-export const sameAnswer = (a: string, b: string) => (core(a) || a) === (core(b) || b);
+/** 문장 부호나 띄어쓰기, 이모지 개수만 바꾼 답은 같은 답으로 본다. */
+export const sameAnswer = (a: string, b: string) =>
+  (core(a) || emojis(a)) === (core(b) || emojis(b));
 
 /** 보낼 수 없는 답변이면 이유를, 보내도 되면 null을 돌려준다. */
 export function screenAnswer(raw: string): AnswerRejection | null {
-  const text = raw.trim();
+  const text = visible(raw);
   if (!text) return "empty";
   if (text.length > MAX_ANSWER_LENGTH) return "too_long";
   const safety = checkText(text);
@@ -68,7 +72,7 @@ export function screenAnswer(raw: string): AnswerRejection | null {
   if (safety.banned) return "banned";
   // 주소는 막지 않는다. 가게 위치를 알려 주는 답이 걸린다.
   if (safety.pii.some((kind) => kind !== "주소") || hasContact(text)) return "contact";
-  if ([...core(text)].length < 2 && !EMOJI.test(text)) return "too_short";
+  if ([...core(text)].length < 2 && !emojis(text)) return "too_short";
   return null;
 }
 

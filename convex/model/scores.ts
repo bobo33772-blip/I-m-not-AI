@@ -25,12 +25,19 @@ function shown(member: Doc<"members">, week: number) {
   };
 }
 
-/** 모델을 고치거나 답변이 막히거나 풀렸을 때 이번 주 랭킹에 반영한다. */
-export async function syncScore(ctx: MutationCtx, memberId: Id<"members">) {
-  const week = weekOf(Date.now());
-  const score = await findScore(ctx, memberId, week);
-  const member = score && (await ctx.db.get("members", memberId));
-  if (member) await ctx.db.patch("scores", score._id, shown(member, week));
+/**
+ * 모델을 고치거나 답변이 막히거나 풀렸을 때 랭킹에 반영한다.
+ * 지난주 랭킹도 공개되므로 남아 있는 주를 모두 고친다. 30일이 지나면 지워서 몇 줄뿐이다.
+ */
+export async function syncScores(ctx: MutationCtx, memberId: Id<"members">) {
+  const scores = await ctx.db
+    .query("scores")
+    .withIndex("by_memberId_and_week", (q) => q.eq("memberId", memberId))
+    .order("desc")
+    .take(10);
+  const member = scores.length > 0 && (await ctx.db.get("members", memberId));
+  if (!member) return;
+  for (const { _id, week } of scores) await ctx.db.patch("scores", _id, shown(member, week));
 }
 
 export async function addLaugh(

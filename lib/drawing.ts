@@ -25,6 +25,8 @@ export const SIZES = [
 
 export const MAX_STROKES = 300;
 export const MAX_POINTS = 5000;
+/** 지우개를 뺀 획을 모두 이은 길이가 이만큼은 되어야 한다. 가로폭의 5분의 1이다. */
+const MIN_INK = 200;
 
 /** points는 x, y를 번갈아 담은 16비트 정수(리틀 엔디언)다. 숫자 배열보다 4배 작다. */
 export type Stroke = { color: number; size: number; points: ArrayBuffer };
@@ -43,7 +45,15 @@ export function unpack(buffer: ArrayBuffer): number[] {
 export const countPoints = (strokes: Stroke[]) =>
   strokes.reduce((sum, s) => sum + s.points.byteLength / 4, 0);
 
-export type DrawingRejection = "empty" | "too_big" | "broken";
+/** 획의 길이. 점만 찍어도 붓 굵기만큼은 그린 것으로 친다. */
+function inkOf({ size, points }: Stroke): number {
+  const p = unpack(points);
+  let ink: number = SIZES[size].width;
+  for (let i = 2; i < p.length; i += 2) ink += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+  return ink;
+}
+
+export type DrawingRejection = "empty" | "too_big" | "too_simple" | "broken";
 
 /** 보낼 수 없는 그림이면 이유를, 보내도 되면 null을 돌려준다. */
 export function screenDrawing(strokes: Stroke[]): DrawingRejection | null {
@@ -53,7 +63,9 @@ export function screenDrawing(strokes: Stroke[]): DrawingRejection | null {
     if (points.byteLength === 0 || points.byteLength % 4 !== 0) return "broken";
     if (unpack(points).some((n, i) => n > (i % 2 ? HEIGHT : WIDTH))) return "broken";
   }
-  return strokes.some((s) => s.color !== ERASER) ? null : "empty";
+  const drawn = strokes.filter((s) => s.color !== ERASER);
+  if (drawn.length === 0) return "empty";
+  return drawn.reduce((sum, s) => sum + inkOf(s), 0) < MIN_INK ? "too_simple" : null;
 }
 
 /** 그리는 화면과 받는 화면이 같은 함수로 그려서 모양이 똑같다. */

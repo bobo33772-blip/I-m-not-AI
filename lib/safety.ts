@@ -160,10 +160,14 @@ function normalize(raw: string): string {
   return raw
     .normalize("NFC")
     .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replace(/[\u200b-\u200f\u2060\u3164\ufeff\u00ad\ufe0f\u20e3]/g, "")
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u20e3]/gu, "")
     .replace(/[①-⑨]/g, (c) => String(c.charCodeAt(0) - 0x245f))
     .replace(/⓪/g, "0");
 }
+
+/** 앞뒤 빈칸을 뗀 글. 한글 채움 문자처럼 보이지 않는 글자뿐이면 빈 글로 본다. */
+export const visible = (raw: string) =>
+  /^[\s\p{Cc}\u2800]*$/u.test(normalize(raw)) ? "" : raw.trim();
 
 const LEAD = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
 const TAIL = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";

@@ -13,6 +13,7 @@ import {
   type Strength,
   type StrengthName,
 } from "@/lib/model";
+import { visible } from "@/lib/safety";
 import { Stars } from "./ModelCard";
 
 const ERRORS: Record<ModelRejection | "failed", string> = {
@@ -68,7 +69,7 @@ export function ModelForm({
     setSaving(true);
     setError(null);
     try {
-      setError(await onSave({ name: name.trim() || null, strengths: picked }));
+      setError(await onSave({ name: visible(name) || null, strengths: picked }));
     } catch {
       setError("failed");
     } finally {

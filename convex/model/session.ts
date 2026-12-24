@@ -21,6 +21,9 @@ export async function findSession(ctx: QueryCtx | MutationCtx, token: string) {
     .unique();
 }
 
+/** 이 회원에게 이어진 시각. 이전 코드로 들어온 브라우저는 코드를 넣은 때다. */
+export const linkedAt = (session: Doc<"sessions">) => session.linkedAt ?? session._creationTime;
+
 /** 세션의 주인. 회원 ID를 인자로 받지 않는다. 받으면 남의 ID로 부를 수 있다. */
 export async function findMember(
   ctx: QueryCtx | MutationCtx,
@@ -30,8 +33,15 @@ export async function findMember(
   return session && (await ctx.db.get("members", session.memberId));
 }
 
+export async function requireSession(ctx: QueryCtx | MutationCtx, token: string) {
+  const session = await findSession(ctx, token);
+  if (!session) throw new Error("먼저 시작하기를 눌러 주세요.");
+  return session;
+}
+
 export async function requireMember(ctx: QueryCtx | MutationCtx, token: string) {
-  const member = await findMember(ctx, token);
+  const { memberId } = await requireSession(ctx, token);
+  const member = await ctx.db.get("members", memberId);
   if (!member) throw new Error("먼저 시작하기를 눌러 주세요.");
   return member;
 }

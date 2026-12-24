@@ -322,7 +322,24 @@ describe("그림 답변", () => {
     expect(await a.draw([{ ...line, points: pack(Array(10_002).fill(1)) }])).toBe("too_big");
     expect(await t.run((ctx) => ctx.db.query("drawings").take(1))).toEqual([]);
     // 허용하는 가장 큰 그림은 받는다.
-    expect(await a.draw([{ ...line, points: pack(Array(10_000).fill(1)) }])).toBe("ok");
+    const zigzag = Array.from({ length: 10_000 }, (_, i) => (i % 4 < 2 ? 1 : 300));
+    expect(await a.draw([{ ...line, points: pack(zigzag) }])).toBe("ok");
+  });
+
+  it("점 하나나 똑같은 그림으로는 크레딧을 벌 수 없다", async () => {
+    const { person, worker } = setup();
+    const [asker, a] = [await person(), await worker()];
+    await asker.ask("하나");
+    await asker.ask("둘");
+    const dot = { ...line, points: pack([500, 300]) };
+    expect(await a.draw([dot])).toBe("too_simple");
+    expect(await a.draw([dot, dot, dot])).toBe("too_simple");
+    // 지우개로 길게 그은 것은 그린 것으로 치지 않는다.
+    expect(await a.draw([dot, { ...line, color: 0 }])).toBe("too_simple");
+    expect(await a.draw([line])).toBe("ok");
+    expect(await a.draw([line])).toBe("repeat");
+    expect((await a.work()).credits).toBe(4);
+    expect(await a.draw([line, dot])).toBe("ok");
   });
 });
 

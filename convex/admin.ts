@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { recentReports } from "./model/reports";
-import { syncScore } from "./model/scores";
+import { syncScores } from "./model/scores";
 import { reportReason } from "./schema";
 
 /** 운영자가 Convex 대시보드나 `npx convex run`으로만 부르는 함수. 화면에서는 부를 수 없다. */
@@ -74,7 +74,7 @@ export const resolveAppeal = internalMutation({
       await ctx.db.patch("reports", report._id, { dismissed: true });
     }
     await ctx.db.patch("members", memberId, { appealedAt: undefined, blockedUntil: undefined });
-    await syncScore(ctx, memberId);
+    await syncScores(ctx, memberId);
     return null;
   },
 });

@@ -25,12 +25,58 @@ export async function findWaiter(ctx: QueryCtx | MutationCtx, memberId: Id<"memb
     .unique();
 }
 
-export async function findSignal(ctx: MutationCtx, memberId: Id<"members">) {
+/** 한 회원이 동시에 열어 둘 수 있는 화면 수. 넘으면 오래된 신호부터 지운다. */
+const MAX_PAGES = 10;
+
+export async function findSignal(ctx: MutationCtx, memberId: Id<"members">, page: string) {
   return await ctx.db
     .query("signals")
-    .withIndex("by_memberId", (q) => q.eq("memberId", memberId))
+    .withIndex("by_memberId_and_page", (q) => q.eq("memberId", memberId).eq("page", page))
     .unique();
 }
+
+/** 이 회원이 열어 둔 화면들의 신호. 최근 것부터 준다. */
+async function signalsOf(ctx: MutationCtx, memberId: Id<"members">) {
+  const signals = await ctx.db
+    .query("signals")
+    .withIndex("by_memberId_and_page", (q) => q.eq("memberId", memberId))
+    .take(MAX_PAGES + 1);
+  return signals.sort((a, b) => b.lastSeen - a.lastSeen);
+}
+
+const isAlive = (signal: Doc<"signals"> | undefined) =>
+  signal !== undefined && Date.now() - signal.lastSeen <= SILENT_AFTER_MS;
+
+/** 화면이 켜져 있다고 적는다. */
+export async function touch(ctx: MutationCtx, session: Doc<"sessions">, page: string) {
+  const { _id: sessionId, memberId } = session;
+  const lastSeen = Date.now();
+  const signal = await findSignal(ctx, memberId, page);
+  if (signal) return await ctx.db.patch("signals", signal._id, { lastSeen, sessionId });
+  // 갑자기 꺼진 화면은 닫혔다는 신호를 못 보내서 줄이 남는다. 새 화면을 열 때 치운다.
+  const old = await signalsOf(ctx, memberId);
+  for (const [i, s] of old.entries()) {
+    if (!isAlive(s) || i >= MAX_PAGES - 1) await ctx.db.delete("signals", s._id);
+  }
+  await ctx.db.insert("signals", { memberId, sessionId, page, lastSeen });
+}
+
+/** 닫힌 화면의 신호를 지우고, 켜져 있는 화면이 하나도 없으면 일을 그만둔 것으로 본다. */
+export async function dropSignals(
+  ctx: MutationCtx,
+  memberId: Id<"members">,
+  closed: (signal: Doc<"signals">) => boolean,
+) {
+  const signals = await signalsOf(ctx, memberId);
+  for (const s of signals) if (closed(s)) await ctx.db.delete("signals", s._id);
+  if (isAlive(signals.find((s) => !closed(s)))) return;
+  const waiter = await findWaiter(ctx, memberId);
+  if (waiter) await endShift(ctx, waiter);
+}
+
+/** 이 브라우저가 회원에게서 떨어진다. 다른 기기에서 하던 일은 남긴다. */
+export const dropSession = (ctx: MutationCtx, session: Doc<"sessions">) =>
+  dropSignals(ctx, session.memberId, (s) => s.sessionId === session._id);
 
 /** 자기 질문과 한 번 받았던 질문은 다시 받지 않는다. */
 async function canTake(
@@ -80,8 +126,8 @@ export async function matchAll(ctx: MutationCtx) {
   if (questions.length === 0) return;
 
   for (const waiter of available) {
-    const signal = await findSignal(ctx, waiter.memberId);
-    if (signal && Date.now() - signal.lastSeen <= SILENT_AFTER_MS) waiters.push(waiter);
+    const [latest] = await signalsOf(ctx, waiter.memberId);
+    if (isAlive(latest)) waiters.push(waiter);
     else await ctx.db.patch("waiters", waiter._id, { state: "paused", notice: "silent" });
   }
 
@@ -138,8 +184,7 @@ export async function release(
 /** 일을 그만둔다. 받아 둔 질문은 다음 사람에게 간다. */
 export async function endShift(ctx: MutationCtx, waiter: Doc<"waiters">) {
   await ctx.db.delete("waiters", waiter._id);
-  const signal = await findSignal(ctx, waiter.memberId);
-  if (signal) await ctx.db.delete("signals", signal._id);
+  for (const s of await signalsOf(ctx, waiter.memberId)) await ctx.db.delete("signals", s._id);
   const assignment = waiter.assignmentId && (await ctx.db.get("assignments", waiter.assignmentId));
   if (assignment?.outcome === "active") await release(ctx, assignment, "left");
 }

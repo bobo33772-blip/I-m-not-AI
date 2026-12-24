@@ -52,6 +52,8 @@ export default defineSchema({
   sessions: defineTable({
     tokenHash: v.string(),
     memberId: v.id("members"),
+    /** 이전 코드로 지금 회원에 이어진 시각. 없으면 처음부터 이 회원의 브라우저다. */
+    linkedAt: v.optional(v.number()),
   })
     .index("by_tokenHash", ["tokenHash"])
     .index("by_memberId", ["memberId"]),
@@ -95,12 +97,13 @@ export default defineSchema({
     .index("by_state_and_since", ["state", "since"]),
 
   // 접속 신호는 자주 바뀐다. waiters에 두면 신호마다 화면이 다시 계산되어서 나눴다.
+  // 열린 화면마다 한 줄이다. 한 화면을 닫아도 다른 기기에서 하던 일은 남는다.
   signals: defineTable({
     memberId: v.id("members"),
-    lastSeen: v.number(),
-    /** 마지막 신호를 보낸 화면. 닫힌 화면의 신호가 늦게 와도 새 화면을 끊지 않는다. */
+    sessionId: v.id("sessions"),
     page: v.string(),
-  }).index("by_memberId", ["memberId"]),
+    lastSeen: v.number(),
+  }).index("by_memberId_and_page", ["memberId", "page"]),
 
   assignments: defineTable({
     questionId: v.id("questions"),
@@ -129,6 +132,8 @@ export default defineSchema({
     reported: v.boolean(),
     /** 질문자가 "웃겼슴다"를 눌렀다. */
     laughed: v.optional(v.boolean()),
+    /** 그림의 해시. 같은 그림을 되풀이하는지 볼 때 그림을 다시 읽지 않게 한다. */
+    drawingHash: v.optional(v.string()),
   }).index("by_memberId", ["memberId"]),
 
   // 그림은 최대 20KB쯤 된다. 채팅 목록을 읽을 때마다 같이 읽지 않게 나눴다.

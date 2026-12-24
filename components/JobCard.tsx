@@ -8,6 +8,7 @@ import {
   type AnswerRejection,
   type ReportReason,
 } from "@/lib/rules";
+import { visible } from "@/lib/safety";
 import type { AnswerContent } from "@/lib/useWork";
 import { ReportDialog, WorryDialog } from "./dialogs";
 import { DrawingPad } from "./DrawingPad";
@@ -23,6 +24,7 @@ const ERRORS: Record<Refusal | "failed", string> = {
   contact: "전화번호, 이메일, 링크, 메신저 아이디는 보낼 수 없습니다. 빼고 다시 보내 주세요.",
   crisis:
     "자해와 관련된 표현이 있어서 보내지 않았습니다. 힘든 일이 있으면 109나 1577-0199로 전화하세요. 24시간 받습니다.",
+  too_simple: "조금만 더 그려 주세요. 점이나 짧은 선만으로는 보낼 수 없습니다.",
   too_big: "그림이 너무 복잡합니다. 전체 지우기를 누르고 다시 그려 주세요.",
   broken: "그림을 읽지 못했습니다. 전체 지우기를 누르고 다시 그려 주세요.",
   late: "시간이 지나 보내지 못했습니다.",
@@ -54,7 +56,7 @@ export function JobCard({
   const [worrying, setWorrying] = useState(false);
   const left = useSecondsLeft(deadline, serverNow);
   const over = left <= 0;
-  const empty = mode === "text" ? !draft.trim() : strokes.length === 0;
+  const empty = mode === "text" ? !visible(draft) : strokes.length === 0;
 
   async function send() {
     if (busy || over || empty) return;

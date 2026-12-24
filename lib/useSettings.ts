@@ -13,7 +13,7 @@ export function useSettings() {
   const saveModel = useMutation(api.work.saveModel);
   const createCode = useMutation(api.transfer.create);
   const redeemCode = useMutation(api.transfer.redeem);
-  const disconnect = useMutation(api.transfer.disconnectOthers);
+  const disconnect = useMutation(api.transfer.disconnectLater);
 
   const need = () => {
     if (!session) throw new Error("먼저 시작하기를 눌러 주세요.");
@@ -26,7 +26,7 @@ export function useSettings() {
     saveModel: (model: Model) => saveModel({ session: need(), model }),
     createCode: () => createCode({ session: need() }),
     redeemCode: (code: string) => redeemCode({ session: need(), code }),
-    disconnectOthers: () => disconnect({ session: need() }),
+    disconnectLater: () => disconnect({ session: need() }),
   };
 }
 
