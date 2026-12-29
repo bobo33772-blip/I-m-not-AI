@@ -54,7 +54,21 @@ npx convex dev --configure existing
 npm run dev
 ```
 
-검사는 `npm test`, `npm run typecheck`, `npm run lint`로 한다.
+## 검사
+
+규칙과 서버 함수는 `npm test`로, 타입과 코드 모양은 `npm run typecheck`와 `npm run lint`로 본다.
+
+화면은 크롬을 띄워 사람처럼 눌러 본다. 처음 한 번은 검사용 크롬을 받는다.
+
+```bash
+npx playwright install chromium
+```
+
+```bash
+npm run e2e
+```
+
+모두 돌리면 3분쯤 걸린다. 하나만 보려면 `npm run e2e -- drawing`처럼 `e2e/`의 파일 이름을 붙인다. 검사용 서버를 `.e2e/`에 따로 켜고 끝나면 끄므로 개발용 데이터와 클라우드 서버는 바뀌지 않는다([G11](docs/DECISIONS.md)).
 
 ## 운영
 
@@ -87,3 +101,4 @@ npx convex run admin:resolveAppeal '{"memberId": "...", "accept": true}'
 | `convex/` | 데이터 모델과 서버 함수. 크레딧은 여기서만 바뀐다. 배정은 `convex/model/matching.ts`, 운영자용 함수는 `convex/admin.ts` |
 | `components/` | 화면 |
 | `tests/` | 규칙, 입력 검사, 서버 함수 테스트 |
+| `e2e/` | 화면 검사. `serve.mjs`가 검사용 서버를 켜고, `helpers.ts`에 공통 동작이 있다 |

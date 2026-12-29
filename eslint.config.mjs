@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "convex/_generated/**",
+    // 화면 검사용 사본
+    ".e2e/**",
   ]),
 ]);
 

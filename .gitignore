@@ -20,3 +20,6 @@ coverage/
 
 # 로컬 Convex 데이터
 .convex/
+
+# 화면 검사용 사본
+.e2e/

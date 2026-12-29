@@ -92,7 +92,6 @@ export function ChatScreen() {
         <button
           className="credits"
           disabled={!chat.ready}
-          aria-label={`남은 크레딧 ${credits}개`}
           onClick={() => credits === 0 && setCreditOpen(true)}
         >
           크레딧 <b>{chat.ready ? credits : "·"}</b>
