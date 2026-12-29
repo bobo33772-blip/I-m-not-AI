@@ -3,7 +3,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Model } from "./model";
-import { useSession } from "./session";
+import { withRetry } from "./retry";
+import { forgetSession, useSession } from "./session";
 import { useStart } from "./useStart";
 
 export function useSettings() {
@@ -14,6 +15,7 @@ export function useSettings() {
   const createCode = useMutation(api.transfer.create);
   const redeemCode = useMutation(api.transfer.redeem);
   const disconnect = useMutation(api.transfer.disconnectLater);
+  const erase = useMutation(api.members.erase);
 
   const need = () => {
     if (!session) throw new Error("먼저 시작하기를 눌러 주세요.");
@@ -27,6 +29,10 @@ export function useSettings() {
     createCode: () => createCode({ session: need() }),
     redeemCode: (code: string) => redeemCode({ session: need(), code }),
     disconnectLater: () => disconnect({ session: need() }),
+    eraseAll: async () => {
+      await withRetry(() => erase({ session: need() }));
+      forgetSession();
+    },
   };
 }
 

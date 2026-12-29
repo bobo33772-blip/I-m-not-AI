@@ -28,8 +28,8 @@ function backendUrl(): string {
 }
 
 /** backdoor.ts의 함수를 부른다. */
-export const backdoor = (name: "reset" | "expireAll") =>
-  new ConvexHttpClient(backendUrl()).mutation(anyApi.e2e[name], {});
+export const backdoor = (name: "reset" | "expireAll" | "setDrawing", args = {}) =>
+  new ConvexHttpClient(backendUrl()).mutation(anyApi.e2e[name], args);
 
 type Open = (path: string, options?: BrowserContextOptions & { start?: boolean }) => Promise<Page>;
 
@@ -53,7 +53,8 @@ export const test = base.extend<{ open: Open }>({
 
 /** 첫 안내를 넘긴다. */
 export async function begin(page: Page) {
-  await page.getByLabel("만 14세 이상입니다").check();
+  // 다른 화면이 숨은 채 남아 있을 수 있어서, 보이는 것만 찾는다.
+  await page.getByRole("checkbox", { name: "만 14세 이상입니다" }).check();
   await button(page, "알겠슴다, 시작하기").click();
   await expect(page.getByRole("dialog")).toBeHidden();
 }
@@ -110,7 +111,7 @@ export async function outsider(ip: string) {
       fetch(url, { ...init, headers: { ...init?.headers, "x-forwarded-for": ip } }),
   });
   const session = randomBytes(32).toString("hex");
-  await client.mutation(api.members.start, { session, ageConfirmed: true });
+  await client.action(api.members.start, { session, ageConfirmed: true });
   return {
     ask: (text: string) => client.mutation(api.chat.ask, { session, text, piiConfirmed: false }),
     async report(reason: ReportReason) {

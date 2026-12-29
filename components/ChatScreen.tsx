@@ -17,7 +17,7 @@ import { TopBar } from "./TopBar";
 
 const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
 
-type Notice = "crisis" | "banned" | "too_fast" | "failed" | null;
+type Notice = "crisis" | "banned" | "contact" | "too_fast" | "failed" | null;
 
 export function ChatScreen() {
   const chat = useChat();
@@ -71,6 +71,7 @@ export function ChatScreen() {
         setNotice("crisis");
         break;
       case "banned":
+      case "contact":
       case "too_fast":
         setNotice(result.reason);
         break;
@@ -137,6 +138,12 @@ export function ChatScreen() {
         {notice === "banned" && (
           <p className="error" role="alert">
             욕설, 혐오, 성적인 표현이 있어서 보내지 않았습니다. 고쳐서 다시 보내 주세요.
+          </p>
+        )}
+        {notice === "contact" && (
+          <p className="error" role="alert">
+            만나자거나 연락처, 사진을 달라는 말과 링크, 메신저 아이디는 보낼 수 없습니다. 크레딧은 쓰지
+            않았습니다.
           </p>
         )}
         {notice === "too_fast" && (

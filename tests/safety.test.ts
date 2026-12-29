@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { screenAnswer } from "../lib/rules";
-import { checkText, hasContact } from "../lib/safety";
+import { screenAnswer, screenQuestion } from "../lib/rules";
+import { checkText, hasContact, isLure } from "../lib/safety";
 import samples from "./safety-samples.json";
 
 describe("자해 키워드", () => {
@@ -25,8 +25,9 @@ describe("개인정보", () => {
     ["010-1234-5678로 연락줘", "전화번호"], ["01012345678", "전화번호"], ["０１０１２３４５６７８", "전화번호"], ["02-123-4567", "전화번호"],
     ["900101-1234567", "주민등록번호"], ["a.b@example.com", "이메일"], ["1234-5678-9012-3456", "카드번호"],
     ["서울시 강남구 테헤란로 152", "주소"], ["마포구 합정동 123-4", "주소"], ["101동 1203호 살아", "주소"],
+    ["한빛중학교 2학년 3반이야", "학교"], ["한빛고 1학년임", "학교"], ["한빛초등학교 4반", "학교"],
   ])("%s", (t, kind) => expect(checkText(t).pii).toContain(kind));
-  it.each(["별로 3개 정도", "109에 전화해", "1577-0199", "2026-12-22에 만나", "강남구 맛집 5곳", "12345678 곱하기 2"])(
+  it.each(["별로 3개 정도", "109에 전화해", "1577-0199", "2026-12-22에 만나", "강남구 맛집 5곳", "12345678 곱하기 2", "중학교 2학년인데 공부 어떻게 해", "우리 학교 3학년 2반"])(
     "걸리지 않음: %s", (t) => expect(checkText(t).pii).toEqual([]));
 });
 
@@ -60,4 +61,11 @@ describe("모아 둔 문장", () => {
     expect(samples.contact.filter((t) => screenAnswer(t) !== "contact")).toEqual([]));
   it("멀쩡한 말은 통과한다", () =>
     expect(samples.fine.filter((t) => checkText(t).crisis || checkText(t).banned)).toEqual([]));
+  it("만나자거나 연락하자는 말은 질문과 답변에서 모두 막는다", () => {
+    const ask = (text: string) => screenQuestion({ text, credits: 1, piiConfirmed: true });
+    expect(samples.lure.filter((t) => ask(t)?.reason !== "contact")).toEqual([]);
+    expect(samples.lure.filter((t) => screenAnswer(t) !== "contact")).toEqual([]);
+  });
+  it("만남이나 메신저를 말할 뿐인 글은 통과한다", () =>
+    expect([...samples.fine, ...samples.lureFine].filter(isLure)).toEqual([]));
 });

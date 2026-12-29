@@ -5,13 +5,16 @@ export function ModelCard({ model }: { model: Model }) {
   return (
     <div className="model">
       <b className="model-name">{model.name ?? NAMELESS}</b>
-      <ul className="strengths">
-        {model.strengths.map((s) => (
-          <li key={s.name}>
-            {s.name} <Stars count={s.stars} />
-          </li>
-        ))}
-      </ul>
+      {/* 답한 사람이 기록을 지우면 강점이 없다. */}
+      {model.strengths.length > 0 && (
+        <ul className="strengths">
+          {model.strengths.map((s) => (
+            <li key={s.name}>
+              {s.name} <Stars count={s.stars} />
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

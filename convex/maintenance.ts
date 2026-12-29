@@ -1,11 +1,15 @@
 import { v } from "convex/values";
-import { internal } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
+import { deleteQuestion, eraseHistoryBatch, eraseMember } from "./model/erase";
 
-const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+/** 처리방침(app/privacy)에 적은 기간이다. 바꾸면 거기도 고친다. */
+const KEEP_MS = 30 * DAY;
+const IDLE_MS = 365 * DAY;
 const BATCH = 100;
-/** 질문 하나에 딸린 기록은 이보다 적다. 10분 동안 거쳐 갈 수 있는 답변자 수로 정해진다. */
-const PER_QUESTION = 200;
+/** 회원 하나를 지울 때 여러 표를 건드려서 조금씩 지운다. */
+const MEMBERS = 20;
 
 /** 30일이 지난 질문과 거기 딸린 답변, 그림, 배정, 신고를 지운다. 양이 많으면 나눠서 이어 지운다. */
 export const purgeOldQuestions = internalMutation({
@@ -16,24 +20,7 @@ export const purgeOldQuestions = internalMutation({
       .query("questions")
       .withIndex("by_creation_time", (q) => q.lt("_creationTime", Date.now() - KEEP_MS))
       .take(BATCH);
-    for (const { _id: questionId, answerId } of old) {
-      const assignments = await ctx.db
-        .query("assignments")
-        .withIndex("by_questionId_and_memberId", (q) => q.eq("questionId", questionId))
-        .take(PER_QUESTION);
-      for (const row of assignments) await ctx.db.delete("assignments", row._id);
-      const reports = await ctx.db
-        .query("reports")
-        .withIndex("by_questionId_and_reporterId", (q) => q.eq("questionId", questionId))
-        .take(PER_QUESTION);
-      for (const row of reports) await ctx.db.delete("reports", row._id);
-      if (answerId) {
-        const answer = await ctx.db.get("answers", answerId);
-        if (answer?.drawingId) await ctx.db.delete("drawings", answer.drawingId);
-        await ctx.db.delete("answers", answerId);
-      }
-      await ctx.db.delete("questions", questionId);
-    }
+    for (const question of old) await deleteQuestion(ctx, question);
     if (old.length === BATCH) {
       await ctx.scheduler.runAfter(0, internal.maintenance.purgeOldQuestions, {});
     }
@@ -41,24 +28,60 @@ export const purgeOldQuestions = internalMutation({
   },
 });
 
-/** 30일이 지난 반응과 랭킹 점수를 지운다. 화면은 이번 주와 지난주만 보여 준다. */
-export const purgeOldScores = internalMutation({
+/** 30일이 지난 반응, 랭킹 점수, 크레딧 기록을 지운다. 크레딧 잔액은 회원에게 따로 있다. */
+export const purgeOldRecords = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    const before = Date.now() - KEEP_MS;
-    const laughs = await ctx.db
-      .query("laughs")
-      .withIndex("by_creation_time", (q) => q.lt("_creationTime", before))
-      .take(BATCH);
-    for (const row of laughs) await ctx.db.delete("laughs", row._id);
-    const scores = await ctx.db
-      .query("scores")
-      .withIndex("by_creation_time", (q) => q.lt("_creationTime", before))
-      .take(BATCH);
-    for (const row of scores) await ctx.db.delete("scores", row._id);
-    if (laughs.length === BATCH || scores.length === BATCH) {
-      await ctx.scheduler.runAfter(0, internal.maintenance.purgeOldScores, {});
+    let more = false;
+    for (const table of ["laughs", "scores", "creditLedger"] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_creation_time", (q) => q.lt("_creationTime", Date.now() - KEEP_MS))
+        .take(BATCH);
+      for (const { _id } of rows) await ctx.db.delete(_id);
+      more ||= rows.length === BATCH;
+    }
+    if (more) await ctx.scheduler.runAfter(0, internal.maintenance.purgeOldRecords, {});
+    return null;
+  },
+});
+
+/** 1년 동안 묻지도 답하지도 않은 회원을 지운다. */
+export const purgeIdleMembers = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const idle = await ctx.db
+      .query("members")
+      .withIndex("by_activeAt", (q) => q.gt("activeAt", 0).lt("activeAt", Date.now() - IDLE_MS))
+      .take(MEMBERS);
+    for (const { _id } of idle) await eraseMember(ctx, _id);
+    if (idle.length === MEMBERS) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.purgeIdleMembers, {});
+    }
+    return null;
+  },
+});
+
+/** 도배를 막으려고 센 횟수를 지운다. 가장 긴 제한이 1시간이라 하루가 지나면 쓸모가 없다. */
+export const purgeRateLimits = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await ctx.runMutation(components.rateLimiter.lib.clearAll, { before: Date.now() - DAY });
+    return null;
+  },
+});
+
+/** 지운 회원의 남은 기록을 나눠서 지운다(model/erase.ts). */
+export const eraseHistory = internalMutation({
+  args: { memberId: v.id("members"), questionsAfter: v.number(), answersAfter: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { memberId, ...from }) => {
+    const next = await eraseHistoryBatch(ctx, memberId, from);
+    if (next) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.eraseHistory, { memberId, ...next });
     }
     return null;
   },

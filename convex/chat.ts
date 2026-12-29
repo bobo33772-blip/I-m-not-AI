@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { ANSWER_WAIT_MS, screenQuestion } from "../lib/rules";
+import { PII_KINDS } from "../lib/safety";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { addCredits, closeWithRefund } from "./model/credits";
@@ -81,6 +82,7 @@ export const ask = mutation({
         v.literal("too_long"),
         v.literal("crisis"),
         v.literal("banned"),
+        v.literal("contact"),
         v.literal("no_credit"),
         v.literal("too_fast"),
       ),
@@ -88,15 +90,7 @@ export const ask = mutation({
     v.object({
       ok: v.literal(false),
       reason: v.literal("pii"),
-      kinds: v.array(
-        v.union(
-          v.literal("전화번호"),
-          v.literal("주민등록번호"),
-          v.literal("이메일"),
-          v.literal("카드번호"),
-          v.literal("주소"),
-        ),
-      ),
+      kinds: v.array(v.union(...PII_KINDS.map((kind) => v.literal(kind)))),
     }),
   ),
   handler: async (ctx, { session, text, piiConfirmed }) => {

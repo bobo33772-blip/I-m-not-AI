@@ -1,94 +1,19 @@
 // @vitest-environment edge-runtime
-import rateLimiter from "@convex-dev/rate-limiter/test";
-import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
-import schema from "../convex/schema";
 import { pack, unpack, type Stroke } from "../lib/drawing";
 import type { Model } from "../lib/model";
-import { ANSWER_LIMIT_MS, ANSWER_WAIT_MS, LEAVE_GRACE_MS, SILENT_AFTER_MS } from "../lib/rules";
-
-const modules = import.meta.glob("../convex/**/*.ts");
-const MODEL: Model = {
-  name: "상자1호",
-  strengths: [
-    { name: "공감", stars: 5 },
-    { name: "드립", stars: 4 },
-    { name: "논리", stars: 3 },
-  ],
-};
-const DAY = 24 * 60 * 60 * 1000;
+import {
+  ANSWER_LIMIT_MS,
+  ANSWER_WAIT_MS,
+  LEAVE_GRACE_MS,
+  SEEN_WITHIN_MS,
+  SILENT_AFTER_MS,
+} from "../lib/rules";
+import { DAY, MODEL, setup } from "./people";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
-
-function setup() {
-  const t = convexTest(schema, modules);
-  rateLimiter.register(t);
-  let n = 0;
-  /** 서버 함수를 부르고, 뒤이어 예약된 짝짓기까지 끝낸다. */
-  const act = (async (...args: Parameters<typeof t.mutation>) => {
-    const result = await (t.mutation as (...a: unknown[]) => Promise<unknown>)(...args);
-    await pass(0);
-    return result;
-  }) as unknown as typeof t.mutation;
-  /** ip를 주지 않으면 사람마다 다른 곳에서 접속한다. */
-  async function person(ip?: string) {
-    const session = (++n).toString(16).padStart(64, "0");
-    const from = t.withRequestMetadata({ ip: ip ?? `203.0.113.${n}` });
-    const act = (async (...args: Parameters<typeof t.mutation>) => {
-      const result = await (from.mutation as (...a: unknown[]) => Promise<unknown>)(...args);
-      await pass(0);
-      return result;
-    }) as unknown as typeof t.mutation;
-    await act(api.members.start, { session, ageConfirmed: true });
-    const chat = async () => (await t.query(api.chat.state, { session }))!;
-    const work = async () => (await t.query(api.work.state, { session }))!;
-    return {
-      session,
-      chat,
-      work,
-      ask: (text: string) => act(api.chat.ask, { session, text, piiConfirmed: false }),
-      clockIn: () => act(api.work.clockIn, { session, page: "1" }),
-      // 같은 답을 되풀이하면 막히므로, 내용이 상관없을 때는 매번 다르게 쓴다.
-      answer: async (text = `답변 ${++n}`) =>
-        act(api.work.answer, { session, assignmentId: (await work()).job!.id, content: { text } }),
-      draw: async (strokes: Stroke[]) =>
-        act(api.work.answer, {
-          session,
-          assignmentId: (await work()).job!.id,
-          content: { strokes },
-        }),
-      skip: async (report: "욕설, 혐오" | null = null) =>
-        act(api.work.skip, { session, assignmentId: (await work()).job!.id, report }),
-      worry: async () =>
-        act(api.work.worry, { session, assignmentId: (await work()).job!.id }),
-      laugh: async () =>
-        act(api.chat.laugh, { session, questionId: (await chat()).questions.at(-1)!.id }),
-      report: async () =>
-        act(api.chat.reportAnswer, {
-          session,
-          questionId: (await chat()).questions.at(-1)!.id,
-          reason: "욕설, 혐오",
-        }),
-    };
-  }
-  async function worker() {
-    const p = await person();
-    await act(api.work.saveModel, { session: p.session, model: MODEL });
-    await p.clockIn();
-    return p;
-  }
-  // 예약 함수가 끝날 때까지 기다린다. 1ms는 convex-test 가짜 시계의 오차다.
-  async function pass(ms: number) {
-    await vi.advanceTimersByTimeAsync(ms + 1);
-    await t.finishInProgressScheduledFunctions();
-    // 방금 끝난 함수가 짝짓기를 예약했을 수 있다.
-    await vi.advanceTimersByTimeAsync(1);
-    await t.finishInProgressScheduledFunctions();
-  }
-  return { t, act, person, worker, pass };
-}
 
 describe("배정", () => {
   it("대기 중인 한 사람에게만 가고, 답하면 크레딧이 오간다", async () => {
@@ -159,6 +84,7 @@ describe("재배정", () => {
     const { person, worker, pass } = setup();
     const [asker, a, b] = [await person(), await worker(), await worker()];
     await asker.ask("질문");
+    await a.signal();
     await pass(ANSWER_LIMIT_MS);
     expect(await a.work()).toMatchObject({ phase: "paused", notice: "timeout", job: null });
     expect((await b.work()).job?.text).toBe("질문");
@@ -166,6 +92,22 @@ describe("재배정", () => {
     await b.skip();
     await a.clockIn();
     expect(await a.work()).toMatchObject({ phase: "available", job: null });
+  });
+
+  it("받았다는 신호가 없으면 10초 뒤에 다음 사람에게 가고, 놓친 사람은 쉰다", async () => {
+    const { person, worker, pass } = setup();
+    const [asker, a, b] = [await person(), await worker(), await worker()];
+    await pass(1000);
+    await asker.ask("질문");
+    await pass(SEEN_WITHIN_MS - 2000);
+    expect((await a.work()).job?.text).toBe("질문");
+    await pass(2000);
+    expect(await a.work()).toMatchObject({ phase: "paused", notice: "silent", job: null });
+    expect((await b.work()).job?.text).toBe("질문");
+    await b.signal();
+    await pass(SEEN_WITHIN_MS);
+    expect((await b.work()).job?.text).toBe("질문");
+    expect(await b.answer()).toBe("ok");
   });
 
   it("늦게 온 답과 남의 배정에 대한 답은 받지 않는다", async () => {
@@ -176,6 +118,7 @@ describe("재배정", () => {
     const send = (session: string) =>
       act(api.work.answer, { session, assignmentId: id, content: { text: "답" } });
     expect(await send(b.session)).toBe("late");
+    await a.signal();
     await pass(ANSWER_LIMIT_MS);
     expect(await send(a.session)).toBe("late");
     expect((await a.work()).credits).toBe(3);
@@ -258,6 +201,8 @@ describe("10분 만료", () => {
     await asker.ask("둘");
     await pass(ANSWER_WAIT_MS - 10_000);
     const [a, b] = [await worker(), await worker()];
+    await a.signal();
+    await b.signal();
     await pass(10_000);
     expect((await asker.chat()).credits).toBe(1);
     expect(await a.answer()).toBe("ok");
@@ -428,7 +373,10 @@ describe("신고", () => {
     await t.mutation(api.work.appeal, { session: a.session });
     expect((await a.work()).appealed).toBe(true);
     const [waiting] = await t.query(internal.admin.appeals, {});
-    expect(waiting).toMatchObject({ name: "상자1호", reports: [{ answer: expect.stringContaining("답변") }, {}, {}] });
+    expect(waiting).toMatchObject({
+      name: "상자1호",
+      reports: [{ talk: { answer: expect.stringContaining("답변") } }, {}, {}],
+    });
 
     await t.mutation(internal.admin.resolveAppeal, { memberId: waiting.memberId, accept: true });
     expect(await a.work()).toMatchObject({ blockedUntil: null, appealed: false });
@@ -498,7 +446,7 @@ describe("도배 막기", () => {
   const start = (t: ReturnType<typeof setup>["t"], ip: string, i: number) =>
     t
       .withRequestMetadata({ ip })
-      .mutation(api.members.start, { session: `f${i}`.padStart(64, "0"), ageConfirmed: true });
+      .action(api.members.start, { session: `f${i}`.padStart(64, "0"), ageConfirmed: true });
 
   // 제한을 셋으로 나눠 세서, 막히는 때가 조금 이를 수 있다.
   it("한 네트워크에서 30명쯤 바로 들어오고, 그다음은 기다린다. 다른 곳은 상관없다", async () => {

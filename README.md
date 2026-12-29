@@ -2,14 +2,15 @@
 
 AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 서비스.
 
-**현재 단계: 4단계 완료.** 질문이 대기 중인 한 사람에게 가고, 60초 안에 글이나 그림으로 답한다. 웃긴 답은 랭킹에 오르고 그림 카드로 공유한다. 이전 코드로 여러 기기에서 이어 쓴다. 공개 준비는 5단계에서 한다. 개발용 서버는 Convex 클라우드에 있고, 화면은 아직 배포하지 않았다.
+**현재 단계: 5단계, 공개 직전.** 질문이 대기 중인 한 사람에게 가고, 60초 안에 글이나 그림으로 답한다. 웃긴 답은 랭킹에 오르고 그림 카드로 공유한다. 약관, 개인정보 처리방침, 봇 확인, 기록 지우기, 운영자 명령까지 만들었다. 아직 배포하지 않았다. Convex 클라우드에는 개발용 서버만 있고, 거기에는 4단계까지 올라가 있다. 프로젝트에 연결하고 `npm run dev:convex`를 켜면 최신으로 바뀐다.
 
 | 문서 | 내용 |
 |---|---|
 | [docs/PLAN.md](docs/PLAN.md) | 기획, 화면, 데이터 모델, 배정 방식, 구현 순서 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 무엇을 왜 골랐는지, 누가 정했는지 |
 | [docs/LEGAL.md](docs/LEGAL.md) | 아이디어 출처와 법적 검토 |
-| [docs/REVIEW.md](docs/REVIEW.md) | 3단계까지 점검한 결과, 고친 결과, 남은 문제 |
+| [docs/REVIEW.md](docs/REVIEW.md) | 단계마다 점검한 결과, 고친 결과, 남은 문제 |
+| [docs/LAUNCH.md](docs/LAUNCH.md) | 공개하는 날 확인할 것, 문제가 생겼을 때 멈추는 법 |
 
 ## 진행 상황
 
@@ -22,7 +23,8 @@ AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 
 - [x] 3. 그림 답변
 - [x] 점검에서 찾은 취약점 1~5 고치기
 - [x] 4. 반응, 랭킹, 공유 카드, 설정
-- [ ] 5. 공개 준비, 배포
+- [x] 5-가. 공개 준비: 약관, 처리방침, 봇 확인, 기록 지우기, 운영자 명령
+- [ ] 5-나. 배포하고 배포한 주소에서 확인
 
 ## 로컬 실행
 
@@ -68,9 +70,61 @@ npx playwright install chromium
 npm run e2e
 ```
 
-모두 돌리면 3분쯤 걸린다. 하나만 보려면 `npm run e2e -- drawing`처럼 `e2e/`의 파일 이름을 붙인다. 검사용 서버를 `.e2e/`에 따로 켜고 끝나면 끄므로 개발용 데이터와 클라우드 서버는 바뀌지 않는다([G11](docs/DECISIONS.md)).
+모두 돌리면 4분쯤 걸린다. 하나만 보려면 `npm run e2e -- drawing`처럼 `e2e/`의 파일 이름을 붙인다. 검사용 서버를 `.e2e/`에 따로 켜고 끝나면 끄므로 개발용 데이터와 클라우드 서버는 바뀌지 않는다([G11](docs/DECISIONS.md)).
 
-## 운영
+## 배포하기
+
+화면은 Vercel에, 서버는 Convex 운영 서버에 올린다. `vercel.json`에 적은 빌드 명령이 둘을 한 번에 올린다.
+
+1. [Convex 대시보드](https://dashboard.convex.dev)의 "내 AI임다" 프로젝트에서 운영(Production) 서버를 만든다. 지역은 미국(US East)을 고른다. **만든 뒤에는 바꿀 수 없다.** 다른 곳에 만들었으면 `lib/site.ts`의 `SERVER_LOCATION`을 고친다.
+2. 운영 서버의 Settings, General에서 Production deploy key를 만든다. 권한은 `deployment:deploy`를 켠다.
+3. [Vercel](https://vercel.com/new)에서 이 저장소를 불러온다. 설정(Settings, Git)의 Production Branch가 이 저장소의 기본 브랜치인지 본다.
+4. Vercel의 Environment Variables에 아래 값을 넣는다. 모두 Production에만 켠다.
+5. 배포한다. 그다음부터는 기본 브랜치에 올릴 때마다 저절로 다시 배포한다.
+
+| 이름 | 값 | 꼭 필요한가 |
+|---|---|---|
+| `CONVEX_DEPLOY_KEY` | 2번에서 만든 키. **비밀 값이다.** 채팅이나 저장소에 적지 않는다 | 필요하다 |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | 약관과 처리방침에 나올 문의 이메일. 누구나 본다 | 필요하다. 없으면 빌드가 멈춘다 |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 봇 확인의 사이트 키 | 권한다 |
+
+봇 확인을 켜려면 [Cloudflare](https://dash.cloudflare.com/?to=/:account/turnstile)에서 Turnstile 위젯을 만들고 배포한 주소를 넣는다. 종류는 Managed를 고른다. 사이트 키는 위 표대로 Vercel에 넣고, 비밀 키는 Convex 운영 서버의 환경 변수 `TURNSTILE_SECRET_KEY`에 넣는다. **비밀 키만 넣으면 아무도 시작하지 못하고, 사이트 키만 넣으면 봇을 막지 못한다.** 사이트 키를 먼저 넣어 배포하고 비밀 키를 나중에 넣는다.
+
+공개하기 전에 [docs/LAUNCH.md](docs/LAUNCH.md)를 차례로 확인한다.
+
+## 운영하기
+
+아래 명령은 개발용 서버에서 돈다. 운영 서버에서 쓰려면 끝에 `--prod`를 붙인다. Convex 대시보드의 Functions 화면에서도 같은 함수를 실행할 수 있다.
+
+최근 신고를 본다. 글과 신고받은 사람의 번호(`targetId`)가 나온다.
+
+```bash
+npx convex run admin:reports
+```
+
+지워 달라는 글을 찾는다. 최근 질문 3천 개와 답변 3천 개에서 찾는다.
+
+```bash
+npx convex run admin:find '{"text": "찾을 글"}'
+```
+
+질문과 답, 그림을 지운다. 거기 딸린 신고도 사라지고 되돌릴 수 없다. `questionId`는 위 결과에 나온 값이다.
+
+```bash
+npx convex run admin:remove '{"questionId": "..."}'
+```
+
+답변을 바로 막는다.
+
+```bash
+npx convex run admin:blockMember '{"memberId": "...", "days": 7}'
+```
+
+그림 답변을 끈다. 다시 켤 때는 `true`를 쓴다.
+
+```bash
+npx convex run admin:setDrawing '{"on": false}'
+```
 
 답변이 막힌 사람의 이의 제기를 본다.
 
@@ -78,11 +132,13 @@ npm run e2e
 npx convex run admin:appeals
 ```
 
-받아들여 풀어 준다. `memberId`는 위 결과에 나온 값으로 바꾼다. 받아들이지 않으면 `accept`를 `false`로 쓴다.
+받아들여 풀어 준다. 받아들이지 않으면 `accept`를 `false`로 쓴다.
 
 ```bash
 npx convex run admin:resolveAppeal '{"memberId": "...", "accept": true}'
 ```
+
+Convex의 자동 백업을 켜면 지운 글이 백업에 남는다. 켜려면 처리방침의 "되살리지 않습니다"를 먼저 고친다.
 
 ## 코드 구조
 
@@ -94,6 +150,10 @@ npx convex run admin:resolveAppeal '{"memberId": "...", "accept": true}'
 | `lib/drawing.ts` | 그림의 색, 굵기, 크기 제한과 그리는 함수 |
 | `lib/model.ts` | 모델 이름과 강점 규칙 |
 | `lib/week.ts`, `convex/model/scores.ts` | 랭킹의 한 주와 점수 계산 |
+| `lib/site.ts`, `app/terms`, `app/privacy` | 문의 이메일, 시행일, 서버 위치와 그것을 쓰는 약관, 처리방침 |
+| `lib/turnstile.ts`, `convex/model/turnstile.ts` | 봇 확인 |
+| `convex/model/erase.ts`, `convex/maintenance.ts` | 기록 지우기와 오래된 기록 정리 |
+| `next.config.ts`, `vercel.json` | 보안 헤더와 배포 설정 |
 | `lib/transfer.ts`, `convex/transfer.ts` | 이전 코드 |
 | `lib/card.ts`, `lib/mascot.ts` | 공유 카드와 상자 캐릭터 그림 |
 | `lib/alerts.ts` | 소리와 진동 |

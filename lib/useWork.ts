@@ -50,6 +50,8 @@ export function useWork() {
   }, [session]);
 
   const onDuty = state?.phase === "available" || state?.phase === "busy";
+  // 질문이 오면 아래 효과가 다시 돌면서 바로 신호를 보낸다. 서버는 이 신호로 켜진 화면인지 안다.
+  const jobId = state?.job?.id;
   useEffect(() => {
     if (!session || !onDuty) return;
     let waiting = false;
@@ -81,7 +83,7 @@ export function useWork() {
       window.removeEventListener("pagehide", onHide);
       window.removeEventListener("pageshow", onVisible);
     };
-  }, [session, onDuty, signal]);
+  }, [session, onDuty, jobId, signal]);
 
   const need = () => {
     if (!session) throw new Error("먼저 시작하기를 눌러 주세요.");

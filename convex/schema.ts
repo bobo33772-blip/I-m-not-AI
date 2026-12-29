@@ -42,7 +42,14 @@ export default defineSchema({
     blockedUntil: v.optional(v.number()),
     /** 제한에 이의를 냈고 아직 운영자가 보지 않았다. */
     appealedAt: v.optional(v.number()),
-  }).index("by_appealedAt", ["appealedAt"]),
+    /** 마지막으로 크레딧이 바뀐 시각. 1년 동안 그대로면 지운다(maintenance.ts). */
+    activeAt: v.optional(v.number()),
+  })
+    .index("by_appealedAt", ["appealedAt"])
+    .index("by_activeAt", ["activeAt"]),
+
+  // 운영자가 켜고 끄는 것. 한 줄뿐이고, 줄이 없으면 모두 켜져 있다(admin.ts).
+  switches: defineTable({ drawing: v.boolean() }),
 
   // IP 주소를 알아볼 수 없게 바꾸는 열쇠. 한 줄뿐이다(model/limits.ts).
   networkKeys: defineTable({ key: v.string() }),

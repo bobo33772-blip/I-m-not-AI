@@ -41,7 +41,7 @@ test("먼저 기다린 사람이 질문을 받고, 답하면 크레딧을 받는
   await expect(second.locator(".job")).toHaveCount(0);
 
   for (const [text, reason] of [
-    ["카톡 아이디 box_99로 와", "메신저 아이디는 보낼 수 없습니다"],
+    ["카톡 아이디 box_99로 와", "만나자거나 사진을 달라는 말은 보낼 수 없습니다"],
     ["ㅋㅋ", "두 글자 이상 써 주세요"],
   ]) {
     await reply(first, text);

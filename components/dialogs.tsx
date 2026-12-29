@@ -4,20 +4,39 @@ import Link from "next/link";
 import { useState } from "react";
 import { REPORT_REASONS, type ReportReason } from "@/lib/rules";
 import type { PiiKind } from "@/lib/safety";
+import { TURNSTILE_SITE_KEY } from "@/lib/turnstile";
 import { BoxMascot } from "./BoxMascot";
+import { HumanCheck, type Proof } from "./HumanCheck";
 import { Modal } from "./Modal";
 
-export function WelcomeDialog({ onStart }: { onStart: () => Promise<"ok" | "busy"> }) {
+export function WelcomeDialog({
+  onStart,
+}: {
+  onStart: (proof?: string) => Promise<"ok" | "busy" | "bot">;
+}) {
   const [adult, setAdult] = useState(false);
-  const [state, setState] = useState<"idle" | "starting" | "busy" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "starting" | "busy" | "bot" | "failed">("idle");
+  const [proof, setProof] = useState<Proof>(null);
+  const [round, setRound] = useState(0);
+  const token = proof && proof !== "failed" ? proof.token : undefined;
+  const checked = !TURNSTILE_SITE_KEY || token !== undefined;
+
+  /** 봇 확인 값은 한 번만 쓸 수 있다. 다시 시작하려면 새로 확인한다. */
+  function checkAgain() {
+    setProof(null);
+    setRound((n) => n + 1);
+  }
 
   async function start() {
     setState("starting");
     try {
-      if ((await onStart()) === "busy") setState("busy");
+      const result = await onStart(token);
+      if (result === "ok") return;
+      setState(result);
     } catch {
       setState("failed");
     }
+    checkAgain();
   }
 
   return (
@@ -26,6 +45,7 @@ export function WelcomeDialog({ onStart }: { onStart: () => Promise<"ok" | "busy
       <p>상자 안에 사람이 있습니다. 질문하면 지금 접속해 있는 다른 사용자가 읽고 직접 답합니다.</p>
       <ul>
         <li>이름, 전화번호, 주소, 비밀 이야기는 적지 마세요. 모르는 사람이 읽습니다.</li>
+        <li>만나자거나 연락처, 사진을 달라는 사람이 있으면 답하지 말고 신고해 주세요.</li>
         <li>답이 맞는지는 아무도 책임지지 않습니다. 재미로만 봐 주세요.</li>
       </ul>
       <label className="check">
@@ -43,13 +63,36 @@ export function WelcomeDialog({ onStart }: { onStart: () => Promise<"ok" | "busy
           주세요.
         </p>
       )}
+      {state === "bot" && (
+        <p className="error" role="alert">
+          사람인지 확인하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+        </p>
+      )}
+      {TURNSTILE_SITE_KEY && <HumanCheck key={round} onProof={setProof} />}
+      {TURNSTILE_SITE_KEY && proof === null && adult && state !== "starting" && (
+        <p className="small" role="status">
+          사람인지 확인하는 중입니다. 위에 네모 칸이 나오면 눌러 주세요.
+        </p>
+      )}
+      {proof === "failed" && (
+        <p className="error" role="alert">
+          사람인지 확인하는 창을 불러오지 못했습니다. 광고 차단을 끄거나 다른 브라우저로 열어 주세요.{" "}
+          <button className="link" onClick={checkAgain}>
+            다시 확인하기
+          </button>
+        </p>
+      )}
       <button
         className="btn primary"
-        disabled={!adult || state === "starting"}
+        disabled={!adult || !checked || state === "starting"}
         onClick={() => void start()}
       >
         알겠슴다, 시작하기
       </button>
+      <p className="small">
+        시작하면 <Link href="/terms">이용약관</Link>에 동의한 것으로 봅니다. 무엇을 저장하는지는{" "}
+        <Link href="/privacy">개인정보 처리방침</Link>에 있습니다.
+      </p>
     </Modal>
   );
 }
@@ -129,6 +172,12 @@ export function ReportDialog({
           </label>
         ))}
       </fieldset>
+      {(reason === "만남이나 신상 요구" || reason === "성적인 내용") && (
+        <p className="notice">
+          협박을 받거나 위험하면 바로 <a href="tel:112">112</a>에 전화하세요. 청소년이면 1388에서
+          24시간 상담합니다. 휴대전화로는 지역번호를 먼저 누르고 1388을 누르세요.
+        </p>
+      )}
       {state === "failed" && (
         <p className="error" role="alert">
           신고하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.

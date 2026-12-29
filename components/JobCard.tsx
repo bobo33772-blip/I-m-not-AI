@@ -13,7 +13,7 @@ import type { AnswerContent } from "@/lib/useWork";
 import { ReportDialog, WorryDialog } from "./dialogs";
 import { DrawingPad } from "./DrawingPad";
 
-type Refusal = AnswerRejection | DrawingRejection | "repeat" | "late";
+type Refusal = AnswerRejection | DrawingRejection | "repeat" | "late" | "drawing_off";
 
 const ERRORS: Record<Refusal | "failed", string> = {
   empty: "답이 비어 있습니다.",
@@ -21,12 +21,14 @@ const ERRORS: Record<Refusal | "failed", string> = {
   repeat: "조금 전에 보낸 답과 같습니다. 다르게 써 주세요.",
   too_long: `답은 ${MAX_ANSWER_LENGTH}자까지 쓸 수 있습니다.`,
   banned: "욕설, 혐오, 성적인 표현이 있어서 보내지 않았습니다. 고쳐서 다시 보내 주세요.",
-  contact: "전화번호, 이메일, 링크, 메신저 아이디는 보낼 수 없습니다. 빼고 다시 보내 주세요.",
+  contact:
+    "연락처, 링크, 메신저 아이디, 만나자거나 사진을 달라는 말은 보낼 수 없습니다. 빼고 다시 보내 주세요.",
   crisis:
     "자해와 관련된 표현이 있어서 보내지 않았습니다. 힘든 일이 있으면 109나 1577-0199로 전화하세요. 24시간 받습니다.",
   too_simple: "조금만 더 그려 주세요. 점이나 짧은 선만으로는 보낼 수 없습니다.",
   too_big: "그림이 너무 복잡합니다. 전체 지우기를 누르고 다시 그려 주세요.",
   broken: "그림을 읽지 못했습니다. 전체 지우기를 누르고 다시 그려 주세요.",
+  drawing_off: "지금은 그림으로 답할 수 없습니다. 글로 답해 주세요.",
   late: "시간이 지나 보내지 못했습니다.",
   failed: "보내지 못했습니다. 다시 눌러 주세요.",
 };
@@ -34,6 +36,7 @@ const ERRORS: Record<Refusal | "failed", string> = {
 export function JobCard({
   text,
   deadline,
+  drawing,
   serverNow,
   onAnswer,
   onSkip,
@@ -41,13 +44,16 @@ export function JobCard({
 }: {
   text: string;
   deadline: number;
+  /** 그림으로 답할 수 있는지. 운영자가 끄면 글만 받는다. */
+  drawing: boolean;
   serverNow: () => number;
   onAnswer: (content: AnswerContent) => Promise<"ok" | Refusal>;
   onSkip: (report: ReportReason | null) => Promise<unknown>;
   onWorry: () => Promise<unknown>;
 }) {
   // 글과 그림을 오가도 쓰던 것이 남는다.
-  const [mode, setMode] = useState<"text" | "drawing">("text");
+  const [picked, setMode] = useState<"text" | "drawing">("text");
+  const mode = drawing ? picked : "text";
   const [draft, setDraft] = useState("");
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [error, setError] = useState<keyof typeof ERRORS | null>(null);
@@ -96,22 +102,24 @@ export function JobCard({
         </div>
       </div>
       <p className="job-text">{text}</p>
-      <div className="modes" role="group" aria-label="답변 방식">
-        {(["text", "drawing"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            className="chip"
-            aria-pressed={mode === m}
-            onClick={() => {
-              setMode(m);
-              setError(null);
-            }}
-          >
-            {m === "text" ? "글로 답하기" : "그림으로 답하기"}
-          </button>
-        ))}
-      </div>
+      {drawing && (
+        <div className="modes" role="group" aria-label="답변 방식">
+          {(["text", "drawing"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className="chip"
+              aria-pressed={mode === m}
+              onClick={() => {
+                setMode(m);
+                setError(null);
+              }}
+            >
+              {m === "text" ? "글로 답하기" : "그림으로 답하기"}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -157,7 +165,7 @@ export function JobCard({
           답변 보내기
         </button>
         <p className="hint">
-          연락처와 개인정보는 적지 마세요.
+          나이, 학교, 사는 곳을 물어도 사실대로 적지 마세요.
           {mode === "text" && (
             <span>
               {draft.length}/{MAX_ANSWER_LENGTH}

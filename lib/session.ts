@@ -21,16 +21,28 @@ function read(): string | null {
 
 export function createSession(): string {
   const existing = read();
-  if (existing) return existing;
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  memory = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const session = existing ?? [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  memory = session;
   try {
-    localStorage.setItem(KEY, memory);
+    // 다른 탭에서 기록을 지웠으면 이 탭의 memory에만 남아 있다. 있던 값도 다시 저장한다.
+    localStorage.setItem(KEY, session);
   } catch {
     // memory에 남아 있다.
   }
   listeners.forEach((l) => l());
-  return memory;
+  return session;
+}
+
+/** 서버에서 기록을 지운 뒤에 부른다. 다음에 시작하면 새 세션을 만든다. */
+export function forgetSession() {
+  memory = null;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // 저장소가 막혀 있으면 남은 것도 없다.
+  }
+  listeners.forEach((l) => l());
 }
 
 function subscribe(listener: () => void) {

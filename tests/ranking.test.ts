@@ -37,7 +37,7 @@ function setup() {
   async function person(ip = `203.0.113.${++n}`) {
     const session = (++n).toString(16).padStart(64, "0");
     const from = t.withRequestMetadata({ ip });
-    await from.mutation(api.members.start, { session, ageConfirmed: true });
+    await from.action(api.members.start, { session, ageConfirmed: true });
     return {
       session,
       from,
@@ -209,7 +209,7 @@ describe("랭킹", () => {
     expect(await names()).toEqual([["상자1호", 1]]);
 
     vi.setSystemTime(WEDNESDAY + 31 * DAY);
-    await t.mutation(internal.maintenance.purgeOldScores, {});
+    await t.mutation(internal.maintenance.purgeOldRecords, {});
     await pass(0);
     expect(await names(week)).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("laughs").take(9))).toHaveLength(1);

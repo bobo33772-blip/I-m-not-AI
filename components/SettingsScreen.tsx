@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import { cleanCode, CODE_LENGTH, showCode } from "@/lib/transfer";
 import { useSettings, type Settings } from "@/lib/useSettings";
 import { AlertToggles } from "./AlertToggles";
+import { BoxMascot } from "./BoxMascot";
 import { ModelCardDialog } from "./CardDialog";
 import { WelcomeDialog } from "./dialogs";
 import { Modal } from "./Modal";
@@ -16,6 +18,38 @@ export function SettingsScreen() {
   const { me } = settings;
   const [editing, setEditing] = useState(false);
   const [card, setCard] = useState(false);
+  // 지우는 동안에도 기록이 먼저 사라진다. 첫 안내가 끼어들지 않게 처음부터 켜 둔다.
+  const [erase, setErase] = useState<"idle" | "erasing" | "failed" | "done">("idle");
+  // 다른 화면으로 가면 이 화면은 숨은 채 남는다. 돌아왔을 때 "지웠슴다"가 또 보이지 않게 한다.
+  useEffect(() => () => setErase("idle"), []);
+
+  async function eraseAll() {
+    setErase("erasing");
+    try {
+      await settings.eraseAll();
+      setErase("done");
+    } catch {
+      setErase("failed");
+    }
+  }
+
+  if (erase === "done") {
+    return (
+      <div className="screen">
+        <TopBar title="설정" />
+        <main className="desk">
+          <div className="lobby" role="status">
+            <BoxMascot size={132} />
+            <h2>모두 지웠슴다</h2>
+            <p>질문, 크레딧, 모델이 사라졌습니다. 다시 쓰려면 처음부터 시작하면 됩니다.</p>
+            <Link className="btn" href="/">
+              처음 화면으로
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="screen">
@@ -70,14 +104,72 @@ export function SettingsScreen() {
               </p>
             </section>
             <Transfer settings={settings} me={me} />
+            <Erase
+              busy={erase === "erasing"}
+              failed={erase === "failed"}
+              onErase={() => void eraseAll()}
+            />
           </div>
         )}
       </main>
-      {settings.needsWelcome && <WelcomeDialog onStart={settings.start} />}
+      {settings.needsWelcome && erase !== "erasing" && <WelcomeDialog onStart={settings.start} />}
       {card && me?.model && (
         <ModelCardDialog model={me.model} laughs={me.laughs} onClose={() => setCard(false)} />
       )}
     </div>
+  );
+}
+
+function Erase({
+  busy,
+  failed,
+  onErase,
+}: {
+  busy: boolean;
+  failed: boolean;
+  onErase: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <section>
+      <h2>약관과 내 기록</h2>
+      <p>
+        <Link href="/terms">이용약관</Link>과 <Link href="/privacy">개인정보 처리방침</Link>에 규칙과
+        저장하는 것을 적었습니다.
+      </p>
+      <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
+        내 기록 모두 지우기
+      </button>
+      {failed && (
+        <p className="error" role="alert">
+          지우지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
+        </p>
+      )}
+      {asking && (
+        <Modal title="정말 모두 지울까요?" onClose={() => setAsking(false)}>
+          <p>
+            질문, 받은 답, 크레딧, 모델이 사라지고 되돌릴 수 없습니다. 이어 쓰는 다른 기기에서도 함께
+            사라집니다.
+          </p>
+          <p className="small">
+            남에게 준 답은 내 모델 이름을 떼고 남습니다. 신고된 글과 웃겼다고 누른 기록도 남습니다. 모두
+            쓴 날부터 30일이 지나면 지웁니다.
+          </p>
+          <button
+            className="btn primary"
+            onClick={() => {
+              setAsking(false);
+              onErase();
+            }}
+          >
+            모두 지우기
+          </button>
+          <button className="btn quiet" onClick={() => setAsking(false)}>
+            취소
+          </button>
+        </Modal>
+      )}
+    </section>
   );
 }
 

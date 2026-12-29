@@ -28,13 +28,18 @@ export async function fileReport(
   const blockMs = blockMsFor(people);
   if (!blockMs) return;
 
-  const target = await ctx.db.get("members", report.targetId);
-  if (!target) return;
-  await ctx.db.patch("members", target._id, {
-    blockedUntil: Math.max(target.blockedUntil ?? 0, Date.now() + blockMs),
+  await block(ctx, report.targetId, Date.now() + blockMs);
+}
+
+/** 그때까지 답변을 막는다. 더 길게 막혀 있으면 그대로 둔다. 기록을 지운 회원이면 아무 일도 없다. */
+export async function block(ctx: MutationCtx, memberId: Id<"members">, until: number) {
+  const member = await ctx.db.get("members", memberId);
+  if (!member) return;
+  await ctx.db.patch("members", memberId, {
+    blockedUntil: Math.max(member.blockedUntil ?? 0, until),
   });
-  await syncScores(ctx, target._id);
-  const waiter = await findWaiter(ctx, target._id);
+  await syncScores(ctx, memberId);
+  const waiter = await findWaiter(ctx, memberId);
   if (waiter) await endShift(ctx, waiter);
 }
 

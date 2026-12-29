@@ -1,6 +1,7 @@
 import {
   ANSWER_LIMIT_MS,
   ANSWER_WAIT_MS,
+  SEEN_WITHIN_MS,
   SILENT_AFTER_MS,
 } from "../../lib/rules";
 import { internal } from "../_generated/api";
@@ -104,7 +105,30 @@ async function assign(ctx: MutationCtx, question: Doc<"questions">, waiter: Doc<
   });
   await ctx.db.patch("questions", question._id, { status: "assigned", assignmentId });
   await ctx.db.patch("waiters", waiter._id, { state: "busy", assignmentId, since: Date.now() });
+  await ctx.scheduler.runAfter(SEEN_WITHIN_MS, internal.work.checkSeen, { assignmentId });
   await ctx.scheduler.runAt(deadline, internal.work.timeout, { assignmentId });
+}
+
+/** 배정을 받은 뒤에 신호가 온 화면이 있는지 본다. 화면은 질문을 받자마자 신호를 보낸다. */
+export async function hasSeen(ctx: MutationCtx, assignment: Doc<"assignments">) {
+  const [latest] = await signalsOf(ctx, assignment.memberId);
+  return latest !== undefined && latest.lastSeen >= assignment.deadline - ANSWER_LIMIT_MS;
+}
+
+/** 답을 못 한 답변자를 쉬게 한다. 자리를 비웠을 수 있어서 다시 누를 때까지 질문을 주지 않는다. */
+export async function pause(
+  ctx: MutationCtx,
+  assignment: Doc<"assignments">,
+  notice: "timeout" | "silent",
+) {
+  const waiter = await findWaiter(ctx, assignment.memberId);
+  if (waiter?.assignmentId !== assignment._id) return;
+  await ctx.db.patch("waiters", waiter._id, {
+    state: "paused",
+    assignmentId: null,
+    notice,
+    since: Date.now(),
+  });
 }
 
 async function requestMatch(ctx: MutationCtx) {

@@ -13,12 +13,15 @@ import {
   endShift,
   findSignal,
   findWaiter,
+  hasSeen,
   makeAvailable,
   matchAll,
+  pause,
   release,
   touch,
 } from "./model/matching";
 import { fileReport } from "./model/reports";
+import { drawingOn } from "./model/switches";
 import { syncScores } from "./model/scores";
 import { findMember, requireMember, requireSession, sha256 } from "./model/session";
 import { model, reportReason, stroke } from "./schema";
@@ -34,6 +37,8 @@ export const state = query({
       model: v.union(model, v.null()),
       blockedUntil: v.union(v.number(), v.null()),
       appealed: v.boolean(),
+      /** 그림으로 답할 수 있는지. 운영자가 끌 수 있다. */
+      drawing: v.boolean(),
       phase: v.union(
         v.literal("off"),
         v.literal("available"),
@@ -66,6 +71,7 @@ export const state = query({
       model: member.model ?? null,
       blockedUntil: member.blockedUntil ?? null,
       appealed: member.appealedAt !== undefined,
+      drawing: await drawingOn(ctx),
       phase: waiter?.state ?? ("off" as const),
       notice: waiter?.notice ?? null,
       job:
@@ -184,22 +190,27 @@ export const match = internalMutation({
   },
 });
 
-/** 60초가 지났다. 자리를 비웠을 수 있어서 이 답변자는 다시 누를 때까지 쉬게 한다. */
+/** 질문을 받고 10초가 지났다. 받았다는 신호가 없으면 꺼진 화면이다. 60초를 기다리지 않고 넘긴다. */
+export const checkSeen = internalMutation({
+  args: { assignmentId: v.id("assignments") },
+  returns: v.null(),
+  handler: async (ctx, { assignmentId }) => {
+    const assignment = await ctx.db.get("assignments", assignmentId);
+    if (assignment?.outcome !== "active" || (await hasSeen(ctx, assignment))) return null;
+    await pause(ctx, assignment, "silent");
+    await release(ctx, assignment, "left");
+    return null;
+  },
+});
+
+/** 60초가 지났다. */
 export const timeout = internalMutation({
   args: { assignmentId: v.id("assignments") },
   returns: v.null(),
   handler: async (ctx, { assignmentId }) => {
     const assignment = await ctx.db.get("assignments", assignmentId);
     if (assignment?.outcome !== "active") return null;
-    const waiter = await findWaiter(ctx, assignment.memberId);
-    if (waiter?.assignmentId === assignmentId) {
-      await ctx.db.patch("waiters", waiter._id, {
-        state: "paused",
-        assignmentId: null,
-        notice: "timeout",
-        since: Date.now(),
-      });
-    }
+    await pause(ctx, assignment, "timeout");
     await release(ctx, assignment, "timeout");
     return null;
   },
@@ -263,10 +274,12 @@ export const answer = mutation({
     v.literal("too_big"),
     v.literal("too_simple"),
     v.literal("broken"),
+    v.literal("drawing_off"),
   ),
   handler: async (ctx, { session, assignmentId, content }) => {
     const job = await currentJob(ctx, session, assignmentId);
     if (!job?.member.model) return "late";
+    if ("strokes" in content && !(await drawingOn(ctx))) return "drawing_off";
     const rejected =
       "text" in content ? screenAnswer(content.text) : screenDrawing(content.strokes);
     if (rejected) return rejected;

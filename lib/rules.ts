@@ -1,4 +1,4 @@
-import { checkText, hasContact, visible, type PiiKind } from "./safety";
+import { checkText, hasContact, isLure, visible, type PiiKind } from "./safety";
 
 /** 화면과 서버가 같이 쓰는 규칙. 크레딧을 실제로 바꾸는 일은 convex/에서만 한다. */
 
@@ -8,16 +8,19 @@ export const ANSWER_WAIT_MS = 10 * 60 * 1000;
 
 export const MAX_ANSWER_LENGTH = 500;
 export const ANSWER_LIMIT_MS = 60 * 1000;
-/** 답변자 화면이 켜져 있다고 알리는 간격. */
-export const SIGNAL_EVERY_MS = 30 * 1000;
+/** 답변자 화면이 켜져 있다고 알리는 간격. 짧을수록 서버 호출이 늘어 요금이 든다. */
+export const SIGNAL_EVERY_MS = 2 * 60 * 1000;
 /** 이만큼 신호가 없으면 자리를 비운 것으로 본다. 뒤로 가려진 탭은 신호가 1분까지 늦어진다. */
-export const SILENT_AFTER_MS = 90 * 1000;
+export const SILENT_AFTER_MS = 5 * 60 * 1000;
+/** 질문을 받은 화면은 바로 받았다고 알린다. 이 안에 없으면 꺼진 화면으로 보고 다음 사람에게 넘긴다. */
+export const SEEN_WITHIN_MS = 10 * 1000;
 /** 화면을 닫았다는 신호가 온 뒤 기다리는 시간. 새로고침이면 그 사이에 다시 신호가 온다. */
 export const LEAVE_GRACE_MS = 5 * 1000;
 
 export const REPORT_REASONS = [
   "욕설, 혐오",
   "성적인 내용",
+  "만남이나 신상 요구",
   "개인정보, 연락처",
   "위험하거나 해로운 말",
 ] as const;
@@ -25,7 +28,7 @@ export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Rejection =
-  | { ok: false; reason: "empty" | "too_long" | "crisis" | "banned" | "no_credit" }
+  | { ok: false; reason: "empty" | "too_long" | "crisis" | "banned" | "contact" | "no_credit" }
   | { ok: false; reason: "pii"; kinds: PiiKind[] };
 
 /** 보낼 수 없는 질문이면 이유를, 보내도 되면 null을 돌려준다. */
@@ -42,6 +45,7 @@ export function screenQuestion(input: {
   const safety = checkText(text);
   if (safety.crisis) return { ok: false, reason: "crisis" };
   if (safety.banned) return { ok: false, reason: "banned" };
+  if (isLure(text)) return { ok: false, reason: "contact" };
   if (input.credits < 1) return { ok: false, reason: "no_credit" };
   if (safety.pii.length > 0 && !input.piiConfirmed) {
     return { ok: false, reason: "pii", kinds: safety.pii };

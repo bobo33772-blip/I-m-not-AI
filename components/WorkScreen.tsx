@@ -111,6 +111,7 @@ function Desk({
           key={job.id}
           text={job.text}
           deadline={job.deadline}
+          drawing={state.drawing}
           serverNow={work.serverNow}
           onAnswer={async (content) => {
             const result = await work.answer(job.id, content);

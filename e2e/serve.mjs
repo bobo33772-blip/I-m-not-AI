@@ -33,7 +33,7 @@ cpSync(path.join(root, "e2e/backdoor.ts"), path.join(copy, "convex/e2e.ts"));
 // 셸에 남은 배포 설정을 따라가면 클라우드에 올라간다. 모두 빼고 이 컴퓨터에서만 켠다.
 const env = { ...process.env };
 for (const key of Object.keys(env)) {
-  if (/^(NEXT_PUBLIC_)?CONVEX_/.test(key)) delete env[key];
+  if (/^(NEXT_PUBLIC_|CONVEX_|VERCEL)/.test(key)) delete env[key];
 }
 env.CONVEX_AGENT_MODE = "anonymous";
 

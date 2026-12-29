@@ -837,6 +837,55 @@ legend {
   grid-column: 1 / -1;
 }
 
+p a,
+li a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+/* 약관과 개인정보 처리방침 */
+.policy {
+  display: grid;
+  gap: 32px;
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 12px 0 24px;
+}
+.policy section {
+  display: grid;
+  gap: 10px;
+}
+.policy h2 {
+  font: 700 27px/1.25 var(--hand);
+}
+.policy h3 {
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+.policy ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 20px;
+}
+.policy dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.policy dt {
+  font-weight: 700;
+}
+.policy dd {
+  margin: 0;
+}
+.policy dd + dt {
+  margin-top: 10px;
+}
+
 /* 공유 카드 */
 .card-preview {
   display: grid;

@@ -1,13 +1,33 @@
 import { v } from "convex/values";
 import { INITIAL_CREDITS } from "../lib/rules";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { action, internalMutation, mutation, query } from "./_generated/server";
+import { eraseMember } from "./model/erase";
 import { mayJoin } from "./model/limits";
-import { findMember, findSession, hashToken, linkedAt } from "./model/session";
+import { findMember, findSession, hashToken, linkedAt, requireMember } from "./model/session";
+import { isHuman } from "./model/turnstile";
 import { model } from "./schema";
 
-/** 첫 안내에서 만 14세 이상을 확인하고 시작한다. 여러 번 불러도 크레딧은 한 번만 준다. */
-export const start = mutation({
-  args: { session: v.string(), ageConfirmed: v.literal(true) },
+/**
+ * 첫 안내에서 만 14세 이상을 확인하고 시작한다. 여러 번 불러도 크레딧은 한 번만 준다.
+ * 봇 확인은 Cloudflare에 물어봐야 해서 action이다. 회원은 join이 만든다.
+ */
+export const start = action({
+  args: {
+    session: v.string(),
+    ageConfirmed: v.literal(true),
+    /** 봇 확인 위젯이 준 값. 위젯을 쓰지 않는 곳에서는 없다. */
+    proof: v.optional(v.string()),
+  },
+  returns: v.union(v.literal("ok"), v.literal("busy"), v.literal("bot")),
+  handler: async (ctx, { session, proof }): Promise<"ok" | "busy" | "bot"> => {
+    if (!(await isHuman(proof))) return "bot";
+    return await ctx.runMutation(internal.members.join, { session });
+  },
+});
+
+export const join = internalMutation({
+  args: { session: v.string() },
   returns: v.union(v.literal("ok"), v.literal("busy")),
   handler: async (ctx, { session }) => {
     if (await findMember(ctx, session)) return "ok";
@@ -15,6 +35,7 @@ export const start = mutation({
     const memberId = await ctx.db.insert("members", {
       credits: INITIAL_CREDITS,
       ageConfirmedAt: Date.now(),
+      activeAt: Date.now(),
     });
     await ctx.db.insert("sessions", { tokenHash: await hashToken(session), memberId });
     await ctx.db.insert("creditLedger", {
@@ -24,6 +45,16 @@ export const start = mutation({
       reason: "welcome",
     });
     return "ok";
+  },
+});
+
+/** 내 기록을 모두 지운다. 무엇이 남는지는 model/erase.ts에 적었다. */
+export const erase = mutation({
+  args: { session: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { session }) => {
+    await eraseMember(ctx, (await requireMember(ctx, session))._id);
+    return null;
   },
 });
 

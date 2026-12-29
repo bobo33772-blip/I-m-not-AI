@@ -1,3 +1,4 @@
+import { v } from "convex/values";
 import type { TableNames } from "../convex/_generated/dataModel";
 import { internal } from "../convex/_generated/api";
 import { mutation } from "../convex/_generated/server";
@@ -18,6 +19,14 @@ export const reset = mutation({
     for (const table of Object.keys(schema.tables) as TableNames[]) {
       for (const { _id } of await ctx.db.query(table).collect()) await ctx.db.delete(_id);
     }
+  },
+});
+
+/** 운영자처럼 그림 답변을 끄고 켠다. */
+export const setDrawing = mutation({
+  args: { on: v.boolean() },
+  handler: async (ctx, { on }) => {
+    await ctx.runMutation(internal.admin.setDrawing, { on });
   },
 });
 

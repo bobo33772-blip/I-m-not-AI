@@ -16,7 +16,7 @@ afterEach(() => vi.useRealTimers());
 async function setup() {
   const t = convexTest(schema, modules);
   rateLimiter.register(t);
-  for (const session of [A, B]) await t.mutation(api.members.start, { session, ageConfirmed: true });
+  for (const session of [A, B]) await t.action(api.members.start, { session, ageConfirmed: true });
   const ask = (text: string, session = A, piiConfirmed = false) =>
     t.mutation(api.chat.ask, { session, text, piiConfirmed });
   const state = async (session = A) => (await t.query(api.chat.state, { session }))!;
@@ -33,7 +33,7 @@ describe("세션", () => {
   it("다시 시작해도 크레딧을 더 주지 않는다", async () => {
     const { t, ask, state } = await setup();
     await ask("하나");
-    await t.mutation(api.members.start, { session: A, ageConfirmed: true });
+    await t.action(api.members.start, { session: A, ageConfirmed: true });
     expect((await state()).credits).toBe(2);
   });
   it("짧거나 이상한 세션 값은 받지 않는다", async () => {
