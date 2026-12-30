@@ -268,7 +268,7 @@ Cloudflare가 공개한 시험 키로 통과, 서버 거절, 칸 누르기, 차�
 
 Vercel을 고른 까닭은 둘이다. 쓰는 사람이 대부분 한국에 있고 Vercel에는 [서울 지역](https://vercel.com/docs/regions)이 있다. 그리고 지금 코드를 바꾸지 않고 올릴 수 있다.
 
-무료 한도가 문제가 되면 Cloudflare로 옮길 수 있다. 정적 파일로 뽑아 Cloudflare의 로컬 실행 도구에서 돌려 봤더니 여덟 화면이 열리고 질문이 서버에 닿았다. 바꿀 것은 `next.config.ts`에서 `cacheComponents`와 `partialPrefetching`을 끄고 `output: "export"`를 켜는 것, 보안 헤더를 `_headers` 파일로 옮기는 것, 배포 명령이다. 옮기기 전에 KT 회선에서 얼마나 걸리는지 재야 한다. 여기서는 재지 못했다.
+무료 한도가 문제가 되면 Cloudflare로 옮길 수 있다. 정적 파일로 뽑아 Cloudflare의 로컬 실행 도구에서 돌려 봤더니 여섯 화면이 열리고 질문이 서버에 닿았다. 답변을 받는 것까지는 보지 않았다. 바꿀 것은 `next.config.ts`에서 `cacheComponents`와 `partialPrefetching`을 끄고 `output: "export"`를 켜는 것, 보안 헤더를 `_headers` 파일로 옮기는 것, 배포 명령이다. 옮기기 전에 KT 회선에서 얼마나 걸리는지 재야 한다. 여기서는 재지 못했다.
 
 ## 확인한 제약 (2026-12-22)
 
