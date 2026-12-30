@@ -270,6 +270,10 @@ Vercel을 고른 까닭은 둘이다. 쓰는 사람이 대부분 한국에 있�
 
 무료 한도가 문제가 되면 Cloudflare로 옮길 수 있다. 정적 파일로 뽑아 Cloudflare의 로컬 실행 도구에서 돌려 봤더니 여섯 화면이 열리고 질문이 서버에 닿았다. 답변을 받는 것까지는 보지 않았다. 바꿀 것은 `next.config.ts`에서 `cacheComponents`와 `partialPrefetching`을 끄고 `output: "export"`를 켜는 것, 보안 헤더를 `_headers` 파일로 옮기는 것, 배포 명령이다. 옮기기 전에 KT 회선에서 얼마나 걸리는지 재야 한다. 여기서는 재지 못했다.
 
+### H9. 저장소에 올려도 저절로 배포하지 않는다 (2026-12-30)
+
+Vercel에 연결한 브랜치가 개발하는 브랜치와 같다. 저절로 배포하게 두면 아직 확인하지 않은 변경이 바로 실제 사용자에게 나간다. 그래서 `vercel.json`에서 `git.deploymentEnabled`를 껐다. 배포는 확인한 뒤 직접 누른다. 나중에 개발용 브랜치와 공개용 브랜치를 나누면 다시 켜도 된다.
+
 ## 확인한 제약 (2026-12-22)
 
 - Convex 무료 플랜: 배포 40개, 저장 0.5GB, 데이터 입출력 월 1GB, 동시 실행 쿼리 16개. ([문서](https://docs.convex.dev/production/state/limits))

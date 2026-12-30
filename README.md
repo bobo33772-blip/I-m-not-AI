@@ -28,7 +28,7 @@ AI인 척하지만 상자 안에서 사람이 직접 답하는 패러디 채팅 
 
 ## 로컬 실행
 
-Node.js 22에서 확인했다.
+Node.js 22에서 확인했다. 24에서는 단위 검사와 빌드만 돌려 봤다.
 
 ```bash
 npm install
@@ -78,9 +78,9 @@ npm run e2e
 
 1. [Convex 대시보드](https://dashboard.convex.dev)의 "내 AI임다" 프로젝트에서 운영(Production) 서버를 만든다. 지역은 미국(US East)을 고른다. **만든 뒤에는 바꿀 수 없다.** 다른 곳에 만들었으면 `lib/site.ts`의 `SERVER_LOCATION`을 고친다.
 2. 운영 서버의 Settings, General에서 Production deploy key를 만든다. 권한은 `deployment:deploy`를 켠다.
-3. [Vercel](https://vercel.com/new)에서 이 저장소를 불러온다. 설정(Settings, Git)의 Production Branch가 이 저장소의 기본 브랜치인지 본다.
+3. (했음) Vercel에 프로젝트를 만들고 이 저장소를 연결했다. 다시 만들 때는 Production Branch를 이 저장소의 기본 브랜치로, Node.js를 24.x로 두고, 환경 변수 설정에서 시스템 환경 변수(System Environment Variables)를 켠다. **시스템 변수를 끄면 모든 배포를 건너뛴다.**
 4. Vercel의 Environment Variables에 아래 값을 넣는다. 모두 Production에만 켠다.
-5. 배포한다. 그다음부터는 기본 브랜치에 올릴 때마다 저절로 다시 배포한다.
+5. Vercel의 Deployments 화면에서 제목 오른쪽 점 세 개를 누르고 Create Deployment를 골라 기본 브랜치 이름을 넣는다. 저장소에 올리는 것만으로는 배포되지 않는다([까닭](docs/DECISIONS.md#h9-저장소에-올려도-저절로-배포하지-않는다-2026-12-30)).
 
 | 이름 | 값 | 꼭 필요한가 |
 |---|---|---|
