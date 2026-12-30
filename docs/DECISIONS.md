@@ -254,6 +254,22 @@ Cloudflare가 공개한 시험 키로 통과, 서버 거절, 칸 누르기, 차�
 
 서버는 미국에 둔다. 한국과 일본에는 Convex 서버가 없고, 다른 지역은 30% 비싸다. 만든 뒤에는 옮길 수 없다.
 
+### H8. 배포처를 다시 견줘 보고 Vercel로 두었다 (2026-12-30)
+
+화면만 보면 어디에나 올릴 수 있다. 서버는 Convex가 맡고, 화면은 모두 미리 만들어 둔 파일이라서다. 그래서 처음 들어온 사람이 네 화면을 모두 열 때 파일을 몇 번, 얼마나 받는지 쟀다. **50번, 약 1MB**였다(다시 열면 8번). 아래 "몇 명"은 이 값으로 나눈 어림이다.
+
+| 배포처 | 무료로 한 달에 몇 명 | 넘으면 | 걸리는 점 |
+|---|---|---|---|
+| **Vercel** | 약 2만 명 ([요청 100만 번](https://vercel.com/docs/plans/hobby)) | 무료는 멈출 수 있다. Pro(월 $20)는 멈추지 않고 다음 달 요금이 오른다 ([요금](https://vercel.com/docs/plans/pro-plan)) | 무료는 비상업 용도만 |
+| Cloudflare | 한도 없음 ([문서](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)) | 해당 없음 | KT 회선이 서울 대신 미국으로 돌아 느리다는 글이 2026년에 여럿 있다 ([예](https://community.cloudflare.com/t/kt-korea-traffic-to-workers-dev-routes-through-lax-instead-of-icn/979412)) |
+| Netlify | 약 1만 명 ([크레딧 300개](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/how-credits-work/)) | 모든 사이트가 멈춘다 | 배포할 때마다 크레딧 15개를 쓴다 |
+| Render | 약 5천 명 ([5GB](https://render.com/pricing)) | 1GB에 $0.15. 카드가 없으면 멈춘다 | |
+| Convex | 약 2만 명. 답변과 같은 한도를 나눠 쓴다 ([글](https://stack.convex.dev/static-hosting-component)) | 답변까지 함께 멈춘다 | 만든 곳에서도 가장 싼 방법은 아니라고 적었다 |
+
+Vercel을 고른 까닭은 둘이다. 쓰는 사람이 대부분 한국에 있고 Vercel에는 [서울 지역](https://vercel.com/docs/regions)이 있다. 그리고 지금 코드를 바꾸지 않고 올릴 수 있다.
+
+무료 한도가 문제가 되면 Cloudflare로 옮길 수 있다. 정적 파일로 뽑아 Cloudflare의 로컬 실행 도구에서 돌려 봤더니 여덟 화면이 열리고 질문이 서버에 닿았다. 바꿀 것은 `next.config.ts`에서 `cacheComponents`와 `partialPrefetching`을 끄고 `output: "export"`를 켜는 것, 보안 헤더를 `_headers` 파일로 옮기는 것, 배포 명령이다. 옮기기 전에 KT 회선에서 얼마나 걸리는지 재야 한다. 여기서는 재지 못했다.
+
 ## 확인한 제약 (2026-12-22)
 
 - Convex 무료 플랜: 배포 40개, 저장 0.5GB, 데이터 입출력 월 1GB, 동시 실행 쿼리 16개. ([문서](https://docs.convex.dev/production/state/limits))

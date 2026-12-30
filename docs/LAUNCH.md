@@ -12,8 +12,7 @@
 - [ ] Convex 요금제를 정했다. 무료는 한 달 100만 번을 부르면 멈춘다. Starter는 넘은 만큼만 낸다(100만 번에 $2.20). 둘 다 동시 접속은 1,000개까지다. ([문서](https://docs.convex.dev/production/state/limits))
 - [ ] Starter를 쓰면 팀의 Billing 화면에서 spending limit(한 달에 더 낼 수 있는 돈)을 정했다. 넘으면 서비스가 멈춘다.
 - [ ] 첫날 답해 줄 사람을 모았다. 답할 사람이 없으면 질문만 쌓인다.
-
-Vercel 무료 요금제는 돈을 벌지 않는 개인 용도만 된다. 광고나 결제를 붙이면 유료로 바꾼다. ([문서](https://vercel.com/docs/limits/fair-use-guidelines))
+- [ ] Vercel 요금제를 정했다. 무료는 돈을 벌지 않는 개인 용도만 되고([문서](https://vercel.com/docs/limits/fair-use-guidelines)), 한 달에 새로 오는 사람이 2만 명쯤이면 요청 한도 100만 번에 닿아 멈출 수 있다. 광고나 결제를 붙이거나 크게 알릴 때는 Pro(월 $20)로 바꾼다. ([견준 결과](DECISIONS.md#h8-배포처를-다시-견줘-보고-vercel로-두었다-2026-12-30))
 
 ## 배포한 주소에서
 
