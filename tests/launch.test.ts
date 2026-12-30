@@ -60,6 +60,49 @@ describe("봇 확인", () => {
   });
 });
 
+describe("한 주소를 여럿이 쓸 때", () => {
+  const IP = "198.51.100.7";
+  const crowd = async (t: ReturnType<typeof setup>["t"], count: number) => {
+    const from = t.withRequestMetadata({ ip: IP });
+    const results = [];
+    for (let i = 0; i < count; i++) {
+      const session = i.toString(16).padStart(64, "0");
+      results.push(
+        await from.action(api.members.start, { session, ageConfirmed: true, proof: "값" }),
+      );
+    }
+    return results.filter((r) => r === "ok").length;
+  };
+  const cloudflare = (reply: () => Promise<Response>) => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+    vi.stubGlobal("fetch", vi.fn(reply));
+  };
+
+  it("봇 확인을 통과하면 한꺼번에 200명이 들어오고, 끝없이 받지는 않는다", async () => {
+    cloudflare(async () => Response.json({ success: true }));
+    expect(await crowd(setup().t, 200)).toBe(200);
+    const all = await crowd(setup().t, 400);
+    expect(all).toBeGreaterThanOrEqual(250);
+    expect(all).toBeLessThanOrEqual(300);
+  });
+
+  it("Cloudflare가 답하지 않는 동안은 봇 확인을 켜기 전처럼 센다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    cloudflare(async () => {
+      throw new Error("끊김");
+    });
+    expect(await crowd(setup().t, 60)).toBeLessThanOrEqual(30);
+  });
+
+  it("봇 확인을 켜면 1분에 30개 넘게 물을 수 있다", async () => {
+    cloudflare(async () => Response.json({ success: true }));
+    const { person } = setup();
+    const results = [];
+    for (let i = 0; i < 60; i++) results.push(await (await person(IP, "값")).ask("질문"));
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+});
+
 describe("그림 끄기", () => {
   it("끄면 그림을 받지 않고 글은 받는다. 다시 켤 수 있다", async () => {
     const { t, person, worker } = setup();

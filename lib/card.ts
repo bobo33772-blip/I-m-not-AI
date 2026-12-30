@@ -18,20 +18,39 @@ const C = {
   star: "#7a4f12",
   noStar: "#a9b7be",
 };
-const hand = (px: number) => `700 ${px}px Gaegu, "Pretendard Variable", sans-serif`;
-const sans = (px: number, weight = 500) => `${weight} ${px}px "Pretendard Variable", sans-serif`;
+// 캔버스는 CSS 변수를 읽지 못한다. app/globals.css의 --sans, --hand와 맞춘다.
+const SANS = '"NaeAI Sans", "Pretendard Variable", sans-serif';
+const hand = (px: number) => `700 ${px}px "NaeAI Hand", Gaegu, ${SANS}`;
+const sans = (px: number, weight = 500) => `${weight} ${px}px ${SANS}`;
 const SLOGAN = "인공지능 0%, 상자 안의 사람 100%";
 const TITLE = "내 AI임다";
 
-/** 글꼴은 글자 묶음별로 나뉘어 있어서, 카드에 쓸 글자를 알려 줘야 그 묶음을 받는다. */
-async function loadFonts(text: string) {
-  const all = `${text}${TITLE}${SLOGAN}저 이런 임다웃긴답번★…0123456789`;
+/**
+ * 카드에 쓸 글자를 보이지 않게 한 번 적어 둔다. 합친 글꼴에 없는 글자가 있으면 브라우저가 그 조각만
+ * 받는다. document.fonts.load에 글꼴을 모두 넘기면 합친 글꼴에 있는 글자의 조각까지 받는다.
+ */
+async function loadFonts(byHand: string, plain: string) {
+  const lines = [
+    { core: '700 40px "NaeAI Hand"', font: hand(40), text: `${byHand}${TITLE}저 이런 웃긴 답번0123456789` },
+    { core: '500 40px "NaeAI Sans"', font: sans(40), text: `${plain}${SLOGAN}★…` },
+  ];
   // 글꼴을 못 받아도 기본 글꼴로 그린다.
-  await Promise.allSettled([
-    document.fonts.load(hand(40), all),
-    ...[500, 700].map((weight) => document.fonts.load(sans(40, weight), all)),
-  ]);
+  await Promise.allSettled(lines.map(({ core, text }) => document.fonts.load(core, text)));
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;visibility:hidden";
+  for (const { font, text } of lines) {
+    const line = document.createElement("p");
+    line.style.font = font;
+    line.textContent = text;
+    box.append(line);
+  }
+  document.body.append(box);
+  box.getBoundingClientRect(); // 여기서 글자를 배치하고 빠진 조각을 받기 시작한다.
+  await document.fonts.ready;
+  box.remove();
 }
+
+const names = (model: Model) => model.strengths.map((s) => s.name).join("");
 
 function canvas(width: number, height: number) {
   const el = document.createElement("canvas");
@@ -164,7 +183,7 @@ export async function answerCard(input: {
 }): Promise<Blob> {
   const { question, answer, model, host } = input;
   const title = model.name ?? NAMELESS;
-  await loadFonts(`${question}${"text" in answer ? answer.text : ""}${title}${host}`);
+  await loadFonts(title, `${question}${"text" in answer ? answer.text : ""}${names(model)}${host}`);
 
   const measure = canvas(1, 1).ctx;
   const left = PAD + 190; // 답변은 상자 캐릭터 오른쪽에 선다.
@@ -243,7 +262,7 @@ export async function modelCard(input: {
 }): Promise<Blob> {
   const { model, laughs, host } = input;
   const title = model.name ?? NAMELESS;
-  await loadFonts(`${title}${model.strengths.map((s) => s.name).join("")}${host}`);
+  await loadFonts(title, `${names(model)}${host}`);
   const height = 1350;
   const { el, ctx } = canvas(W, height);
 

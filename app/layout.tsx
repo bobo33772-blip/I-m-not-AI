@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/Providers";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource/gaegu/700.css";
+import { hand, sans } from "./fonts";
 import "./globals.css";
 
 const title = "내 AI임다";
@@ -22,7 +23,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko">
+    <html lang="ko" className={`${sans.variable} ${hand.variable}`}>
       <body>
         <Providers>{children}</Providers>
       </body>

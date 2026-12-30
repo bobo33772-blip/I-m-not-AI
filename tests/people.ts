@@ -29,7 +29,7 @@ export function setup() {
     return result;
   }) as unknown as typeof t.mutation;
   /** ip를 주지 않으면 사람마다 다른 곳에서 접속한다. */
-  async function person(ip?: string) {
+  async function person(ip?: string, proof?: string) {
     const session = (++n).toString(16).padStart(64, "0");
     const from = t.withRequestMetadata({ ip: ip ?? `203.0.113.${n}` });
     const act = (async (...args: Parameters<typeof t.mutation>) => {
@@ -37,7 +37,7 @@ export function setup() {
       await pass(0);
       return result;
     }) as unknown as typeof t.mutation;
-    await from.action(api.members.start, { session, ageConfirmed: true });
+    await from.action(api.members.start, { session, ageConfirmed: true, proof });
     const chat = async () => (await t.query(api.chat.state, { session }))!;
     const work = async () => (await t.query(api.work.state, { session }))!;
     return {

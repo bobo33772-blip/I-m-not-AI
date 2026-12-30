@@ -10,6 +10,7 @@ import {
   expectUsable,
   hire,
   PHONE,
+  questionBox,
   reply,
   test,
 } from "./helpers";
@@ -35,6 +36,23 @@ test("다른 사이트가 이 화면을 끼워 넣거나 다른 곳의 코드를
   expect(policy).toContain("frame-ancestors 'none'");
   expect(policy).toContain("script-src 'self' 'unsafe-inline';");
   expect(headers["x-content-type-options"]).toBe("nosniff");
+});
+
+test("네 화면을 모두 봐도 글꼴은 두 개만 받고, 드문 글자는 그때 받는다", async ({ open }) => {
+  const page = await open("/");
+  const fonts = () =>
+    page.evaluate(
+      () => performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".woff2")).length,
+    );
+  for (const name of ["AI로 일하기", "랭킹", "설정", "질문하기"]) {
+    await page.getByRole("link", { name }).first().click();
+    await expect(page.getByRole("link", { name }).first()).toHaveAttribute("aria-current", "page");
+    await page.waitForLoadState("networkidle");
+  }
+  // 늘었다면 화면에 드문 글자를 새로 쓴 것이다. scripts/fonts.py를 다시 돌린다.
+  expect(await fonts()).toBe(2);
+  await questionBox(page).fill("쀍");
+  await expect.poll(fonts).toBe(3);
 });
 
 test("만나자거나 연락처를 묻는 질문은 보내지 않는다", async ({ open }) => {

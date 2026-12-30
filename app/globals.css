@@ -8,7 +8,9 @@
   --box-light: #f0dcbc;
   --tape: #1f5fbf;
   --danger: #b3261e;
-  --hand: "Gaegu", "Pretendard Variable", sans-serif;
+  /* NaeAI는 자주 쓰는 글자를 합친 파일이다(app/fonts.ts). 거기 없는 글자만 뒤의 조각에서 받는다. */
+  --sans: "NaeAI Sans", "Pretendard Variable", system-ui, sans-serif;
+  --hand: "NaeAI Hand", "Gaegu", var(--sans);
 }
 
 * {
@@ -19,7 +21,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 400 16px/1.6 "Pretendard Variable", system-ui, sans-serif;
+  font: 400 16px/1.6 var(--sans);
   word-break: keep-all;
   overflow-wrap: anywhere;
 }

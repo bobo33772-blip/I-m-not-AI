@@ -1,11 +1,12 @@
 import { v } from "convex/values";
+import { withRetry } from "../lib/retry";
 import { INITIAL_CREDITS } from "../lib/rules";
 import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { eraseMember } from "./model/erase";
 import { mayJoin } from "./model/limits";
 import { findMember, findSession, hashToken, linkedAt, requireMember } from "./model/session";
-import { isHuman } from "./model/turnstile";
+import { checkHuman } from "./model/turnstile";
 import { model } from "./schema";
 
 /**
@@ -21,17 +22,21 @@ export const start = action({
   },
   returns: v.union(v.literal("ok"), v.literal("busy"), v.literal("bot")),
   handler: async (ctx, { session, proof }): Promise<"ok" | "busy" | "bot"> => {
-    if (!(await isHuman(proof))) return "bot";
-    return await ctx.runMutation(internal.members.join, { session });
+    const seen = await checkHuman(proof);
+    if (seen === "bot") return "bot";
+    // 봇 확인 값은 한 번만 쓸 수 있어서 화면이 다시 보낼 수 없다. 여럿이 몰려 부딪치면 여기서 다시 한다.
+    return await withRetry(() =>
+      ctx.runMutation(internal.members.join, { session, checked: seen === "human" }),
+    );
   },
 });
 
 export const join = internalMutation({
-  args: { session: v.string() },
+  args: { session: v.string(), checked: v.boolean() },
   returns: v.union(v.literal("ok"), v.literal("busy")),
-  handler: async (ctx, { session }) => {
+  handler: async (ctx, { session, checked }) => {
     if (await findMember(ctx, session)) return "ok";
-    if (!(await mayJoin(ctx))) return "busy";
+    if (!(await mayJoin(ctx, checked))) return "busy";
     const memberId = await ctx.db.insert("members", {
       credits: INITIAL_CREDITS,
       ageConfirmedAt: Date.now(),

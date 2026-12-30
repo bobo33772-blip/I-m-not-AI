@@ -86,9 +86,9 @@ npm run e2e
 |---|---|---|
 | `CONVEX_DEPLOY_KEY` | 2번에서 만든 키. **비밀 값이다.** 채팅이나 저장소에 적지 않는다 | 필요하다 |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | 약관과 처리방침에 나올 문의 이메일. 누구나 본다 | 필요하다. 없으면 빌드가 멈춘다 |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 봇 확인의 사이트 키 | 권한다 |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 봇 확인의 사이트 키 | 권한다. 널리 알리려면 켠다 |
 
-봇 확인을 켜려면 [Cloudflare](https://dash.cloudflare.com/?to=/:account/turnstile)에서 Turnstile 위젯을 만들고 배포한 주소를 넣는다. 종류는 Managed를 고른다. 사이트 키는 위 표대로 Vercel에 넣고, 비밀 키는 Convex 운영 서버의 환경 변수 `TURNSTILE_SECRET_KEY`에 넣는다. **비밀 키만 넣으면 아무도 시작하지 못하고, 사이트 키만 넣으면 봇을 막지 못한다.** 사이트 키를 먼저 넣어 배포하고 비밀 키를 나중에 넣는다.
+봇 확인을 켜려면 [Cloudflare](https://dash.cloudflare.com/?to=/:account/turnstile)에서 Turnstile 위젯을 만들고 배포한 주소를 넣는다. 종류는 Managed를 고른다. 사이트 키는 위 표대로 Vercel에 넣고, 비밀 키는 Convex 운영 서버의 환경 변수 `TURNSTILE_SECRET_KEY`에 넣는다. **비밀 키만 넣으면 아무도 시작하지 못하고, 사이트 키만 넣으면 봇을 막지 못한다.** 사이트 키를 먼저 넣어 배포하고 비밀 키를 나중에 넣는다. 켜면 한 네트워크에서 시작할 수 있는 사람이 한 시간에 60명에서 1,200명으로 는다([까닭](docs/DECISIONS.md#h11-봇-확인을-켜면-네트워크-제한을-늘린다-2026-12-30)).
 
 공개하기 전에 [docs/LAUNCH.md](docs/LAUNCH.md)를 차례로 확인한다.
 
@@ -154,6 +154,7 @@ Convex의 자동 백업을 켜면 지운 글이 백업에 남는다. 켜려면 �
 | `lib/turnstile.ts`, `convex/model/turnstile.ts` | 봇 확인 |
 | `convex/model/erase.ts`, `convex/maintenance.ts` | 기록 지우기와 오래된 기록 정리 |
 | `next.config.ts`, `vercel.json` | 보안 헤더와 배포 설정 |
+| `app/fonts.ts`, `scripts/fonts.py` | 자주 쓰는 글자를 합친 글꼴과 그것을 만드는 프로그램 |
 | `lib/transfer.ts`, `convex/transfer.ts` | 이전 코드 |
 | `lib/card.ts`, `lib/mascot.ts` | 공유 카드와 상자 캐릭터 그림 |
 | `lib/alerts.ts` | 소리와 진동 |
