@@ -16,6 +16,9 @@ export const SILENT_AFTER_MS = 5 * 60 * 1000;
 export const SEEN_WITHIN_MS = 10 * 1000;
 /** 화면을 닫았다는 신호가 온 뒤 기다리는 시간. 새로고침이면 그 사이에 다시 신호가 온다. */
 export const LEAVE_GRACE_MS = 5 * 1000;
+/** 답하지 않은 질문이 이만큼 이어지면 쉬게 한다. 답하지 않고 남의 질문만 모으는 사람을 막는다. */
+export const MAX_PASSES = 5;
+export const REST_MS = 10 * 60 * 1000;
 
 export const REPORT_REASONS = [
   "욕설, 혐오",
@@ -27,8 +30,18 @@ export const REPORT_REASONS = [
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * 확인해도 보내지 않는 번호가 있는지. 주민등록번호는 본인이 동의해도 받아서 저장할 수 없다
+ * (개인정보 보호법 제24조의2). 카드번호는 모르는 사람에게 가면 돈을 잃는다.
+ */
+export const hasSecretNumber = (kinds: PiiKind[]) =>
+  kinds.some((kind) => kind === "주민등록번호" || kind === "카드번호");
+
 export type Rejection =
-  | { ok: false; reason: "empty" | "too_long" | "crisis" | "banned" | "contact" | "no_credit" }
+  | {
+      ok: false;
+      reason: "empty" | "too_long" | "crisis" | "banned" | "contact" | "secret_number" | "no_credit";
+    }
   | { ok: false; reason: "pii"; kinds: PiiKind[] };
 
 /** 보낼 수 없는 질문이면 이유를, 보내도 되면 null을 돌려준다. */
@@ -46,6 +59,7 @@ export function screenQuestion(input: {
   if (safety.crisis) return { ok: false, reason: "crisis" };
   if (safety.banned) return { ok: false, reason: "banned" };
   if (isLure(text)) return { ok: false, reason: "contact" };
+  if (hasSecretNumber(safety.pii)) return { ok: false, reason: "secret_number" };
   if (input.credits < 1) return { ok: false, reason: "no_credit" };
   if (safety.pii.length > 0 && !input.piiConfirmed) {
     return { ok: false, reason: "pii", kinds: safety.pii };

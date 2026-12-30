@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import {
   answerBox,
   ask,
+  begin,
   button,
   expect,
   expectJob,
@@ -23,7 +24,8 @@ async function makeCode(page: Page) {
 async function redeem(page: Page, code: string) {
   await page.getByLabel("다른 기기에서 만든 코드 넣기").fill(code);
   await button(page, "이어 쓰기").click();
-  await button(page, "바꾸고 이어 쓰기").click();
+  await expect(page.getByText("남이 준 코드를 넣으면 그 사람이")).toBeVisible();
+  await button(page, "내가 만든 코드로 이어 쓰기").click();
 }
 
 const DISCONNECT = "여기보다 나중에 이은 1곳 끊기";
@@ -55,6 +57,11 @@ test("코드로 이으면 같은 회원이 되고, 먼저 쓰던 쪽만 끊을 �
   await expect(later.getByText("두대쓰는상자")).toBeVisible();
   await expect(later.getByText("먼저 쓰던 브라우저는 여기서 끊을 수 없습니다")).toBeVisible();
   await expect(later.getByRole("button", { name: /끊기$/ })).toHaveCount(0);
+  // 코드로 들어온 쪽은 하루가 지나야 모두 지울 수 있다.
+  await expect(button(later, "내 기록 모두 지우기")).toBeDisabled();
+  await expect(later.getByText("부터 지울 수 있습니다")).toBeVisible();
+  await expect(button(first, "내 기록 모두 지우기")).toBeEnabled();
+  await expectUsable(later, "코드로 이은 설정");
 
   await expect(button(first, DISCONNECT)).toBeVisible();
   await expectUsable(first, "설정");
@@ -62,6 +69,37 @@ test("코드로 이으면 같은 회원이 되고, 먼저 쓰던 쪽만 끊을 �
   await expect(later.getByRole("dialog", { name: "사실 저, AI 아님다" })).toBeVisible();
   await expect(button(first, DISCONNECT)).toBeHidden();
   await expect(button(first, "모델 고치기")).toBeVisible();
+});
+
+test("남의 코드를 넣었으면 이 브라우저만 나와서 새로 시작한다", async ({ open }) => {
+  const bait = await open("/settings");
+  const victim = await open("/settings", PHONE);
+  const code = await makeCode(bait);
+  await victim.getByLabel("다른 기기에서 만든 코드 넣기").fill(code);
+  await button(victim, "이어 쓰기").click();
+  await expect(victim.getByRole("dialog", { name: "직접 만든 코드인가요?" })).toBeVisible();
+  await expectUsable(victim, "코드 넣기 경고");
+  await button(victim, "내가 만든 코드로 이어 쓰기").click();
+  await expect(victim.getByText("이어졌습니다")).toBeVisible();
+
+  await goTo(victim, "질문하기");
+  await ask(victim, "속은 채로 한 질문");
+  await goTo(bait, "질문하기");
+  await expect(bait.getByText("속은 채로 한 질문")).toBeVisible();
+
+  await goTo(victim, "설정");
+  await button(victim, "이 브라우저만 나가기").click();
+  await expectUsable(victim, "나가기 창");
+  await button(victim, "나가기").click();
+  await expect(victim.getByRole("dialog", { name: "사실 저, AI 아님다" })).toBeVisible();
+  await begin(victim);
+  await expect(victim.getByText("지금 브라우저")).toHaveCount(0);
+  await goTo(victim, "질문하기");
+  await ask(victim, "나온 뒤에 한 질문");
+  await expect(victim.getByText("나온 뒤에 한 질문")).toBeVisible();
+  await expect(victim.getByText("속은 채로 한 질문")).toHaveCount(0);
+  await bait.waitForTimeout(1000);
+  await expect(bait.getByText("나온 뒤에 한 질문")).toHaveCount(0);
 });
 
 test("한 기기를 닫아도 다른 기기에서 쓰던 답은 남고, 끊은 기기로는 질문이 가지 않는다", async ({

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cleanCode, CODE_LENGTH, showCode } from "@/lib/transfer";
+import { useReached } from "@/lib/useReached";
 import { useSettings, type Settings } from "@/lib/useSettings";
 import { AlertToggles } from "./AlertToggles";
 import { BoxMascot } from "./BoxMascot";
@@ -105,6 +106,7 @@ export function SettingsScreen() {
             </section>
             <Transfer settings={settings} me={me} />
             <Erase
+              after={me.eraseAfter}
               busy={erase === "erasing"}
               failed={erase === "failed"}
               onErase={() => void eraseAll()}
@@ -121,15 +123,19 @@ export function SettingsScreen() {
 }
 
 function Erase({
+  after,
   busy,
   failed,
   onErase,
 }: {
+  /** 코드로 이은 브라우저가 지울 수 있게 되는 시각. */
+  after: number | null;
   busy: boolean;
   failed: boolean;
   onErase: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const allowed = useReached(after);
   return (
     <section>
       <h2>약관과 내 기록</h2>
@@ -137,9 +143,22 @@ function Erase({
         <Link href="/terms">이용약관</Link>과 <Link href="/privacy">개인정보 처리방침</Link>에 규칙과
         저장하는 것을 적었습니다.
       </p>
-      <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
+      <button className="btn" disabled={busy || !allowed} onClick={() => setAsking(true)}>
         내 기록 모두 지우기
       </button>
+      {after !== null && !allowed && (
+        <p className="small">
+          코드로 이은 브라우저라서{" "}
+          {new Date(after).toLocaleString("ko-KR", {
+            month: "long",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+          부터 지울 수 있습니다. 코드를 속여서 받은 사람이 바로 지우지 못하게 하려는 것입니다. 먼저 쓰던
+          브라우저에서는 지금 지울 수 있습니다.
+        </p>
+      )}
       {failed && (
         <p className="error" role="alert">
           지우지 못했습니다. 잠시 뒤에 다시 눌러 주세요.
@@ -193,7 +212,7 @@ function Transfer({
   );
   const [copied, setCopied] = useState(false);
   const [typed, setTyped] = useState("");
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"redeem" | "leave" | null>(null);
   const [result, setResult] = useState<keyof typeof REDEEM | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -268,7 +287,7 @@ function Transfer({
         onSubmit={(e) => {
           e.preventDefault();
           setResult(null);
-          setAsking(true);
+          setAsking("redeem");
         }}
       >
         <label htmlFor="code">다른 기기에서 만든 코드 넣기</label>
@@ -302,7 +321,7 @@ function Transfer({
           <p>
             지금 브라우저 {devices}곳에서 쓰고 있습니다.
             {laterDevices < devices - 1 &&
-              " 여기보다 먼저 쓰던 브라우저는 여기서 끊을 수 없습니다."}
+              " 여기보다 먼저 쓰던 브라우저는 여기서 끊을 수 없습니다. 남이 준 코드를 넣었다면 이 브라우저만 나가세요."}
           </p>
           {laterDevices > 0 && (
             <button
@@ -315,11 +334,53 @@ function Transfer({
               여기보다 나중에 이은 {laterDevices}곳 끊기
             </button>
           )}
+          <button className="link" disabled={busy} onClick={() => setAsking("leave")}>
+            이 브라우저만 나가기
+          </button>
         </div>
       )}
 
-      {asking && (
-        <Modal title="이 기기의 기록을 바꿀까요?" onClose={() => setAsking(false)}>
+      {asking === "leave" && (
+        <Modal title="이 브라우저만 나갈까요?" onClose={() => setAsking(null)}>
+          <p>
+            이 브라우저는 처음 온 사람처럼 새로 시작합니다. 지금 보이는 질문과 크레딧, 모델은 다른 브라우저에만
+            남습니다.
+          </p>
+          <p>
+            남이 준 코드를 넣었다면 나가세요. 나간 뒤에 하는 질문은 그 사람에게 보이지 않습니다. 이미 한 질문은
+            그대로 보입니다.
+          </p>
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                async () => {
+                  await settings.leave();
+                  setAsking(null);
+                  setResult(null);
+                },
+                () => {
+                  setResult("failed");
+                  setAsking(null);
+                },
+              )
+            }
+          >
+            나가기
+          </button>
+          <button className="btn quiet" onClick={() => setAsking(null)}>
+            취소
+          </button>
+        </Modal>
+      )}
+
+      {asking === "redeem" && (
+        <Modal title="직접 만든 코드인가요?" onClose={() => setAsking(null)}>
+          <p>
+            <b>남이 준 코드를 넣으면 그 사람이 앞으로 내가 하는 질문을 모두 봅니다.</b> 크레딧을 주는 코드는
+            없습니다. 내 다른 기기에서 만든 코드만 넣으세요.
+          </p>
           <p>
             다른 기기의 기록으로 바뀝니다. 지금 이 기기에 있는 질문과 크레딧 {credits}개는 다시 볼 수 없고,
             합쳐지지도 않습니다.
@@ -336,18 +397,18 @@ function Transfer({
                     setTyped("");
                     setMade(null);
                   }
-                  setAsking(false);
+                  setAsking(null);
                 },
                 () => {
                   setResult("failed");
-                  setAsking(false);
+                  setAsking(null);
                 },
               )
             }
           >
-            바꾸고 이어 쓰기
+            내가 만든 코드로 이어 쓰기
           </button>
-          <button className="btn quiet" onClick={() => setAsking(false)}>
+          <button className="btn quiet" onClick={() => setAsking(null)}>
             취소
           </button>
         </Modal>

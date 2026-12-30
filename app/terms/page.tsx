@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Contact, PolicyPage } from "@/components/PolicyPage";
-import { INITIAL_CREDITS } from "@/lib/rules";
+import { INITIAL_CREDITS, MAX_PASSES, REST_MS } from "@/lib/rules";
 
 export const metadata = { title: "이용약관 | 내 AI임다" };
 
@@ -37,6 +37,7 @@ export default function TermsPage() {
           <li>자해나 범죄를 부추기는 것</li>
           <li>자기나 남의 개인정보를 적는 것</li>
           <li>광고, 도배, 같은 답을 되풀이해 크레딧을 모으는 것</li>
+          <li>답하지 않고 남의 질문만 모으는 것, 이전 코드를 속여서 주고받는 것</li>
           <li>프로그램으로 묻거나 답하는 것, 서비스를 고장 내려는 것</li>
           <li>남의 글이나 그림을 허락 없이 보내는 것</li>
         </ul>
@@ -47,7 +48,7 @@ export default function TermsPage() {
         <p>
           금지한 말은 보내기 전에 걸러 냅니다. 다 걸러 내지는 못하니, 보이면 신고해 주세요. 7일 동안 서로 다른 3명이 신고하면 24시간, 5명이 신고하면 7일 동안
           답변할 수 없습니다. 막힌 화면에서 이의를 내면 운영자가 신고된 글을 다시 보고, 잘못된 신고면
-          풉니다.
+          풉니다. 답하지 않은 질문이 {MAX_PASSES}번 이어지면 {REST_MS / 60_000}분 동안 새 질문이 가지 않습니다.
         </p>
         <p>
           운영자는 약관을 어긴 글을 지우고, 심하면 신고가 쌓이기 전에도 답변을 막을 수 있습니다. 법에 따라

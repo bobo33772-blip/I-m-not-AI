@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { closeWithRefund } from "./credits";
 import { dropSignals, withdraw } from "./matching";
+import { sessionsOf } from "./session";
 
 /** 질문 하나에 딸린 기록은 이보다 적다. 10분 동안 거쳐 갈 수 있는 답변자 수로 정해진다. */
 const PER_QUESTION = 200;
@@ -42,11 +43,7 @@ export async function deleteQuestion(ctx: MutationCtx, question: Doc<"questions"
 export async function eraseMember(ctx: MutationCtx, memberId: Id<"members">) {
   await dropSignals(ctx, memberId, () => true); // 일하던 중이면 맡은 질문을 다음 사람에게 넘긴다.
 
-  const sessions = await ctx.db
-    .query("sessions")
-    .withIndex("by_memberId", (q) => q.eq("memberId", memberId))
-    .take(500);
-  for (const row of sessions) await ctx.db.delete("sessions", row._id);
+  for (const row of await sessionsOf(ctx, memberId)) await ctx.db.delete("sessions", row._id);
   const codes = await ctx.db
     .query("transferCodes")
     .withIndex("by_memberId", (q) => q.eq("memberId", memberId))

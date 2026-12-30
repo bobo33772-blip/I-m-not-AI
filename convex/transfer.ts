@@ -5,7 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
 import { mayMakeCode, mayUseCode } from "./model/limits";
 import { dropSession } from "./model/matching";
-import { linkedAt, requireMember, requireSession, sha256 } from "./model/session";
+import { linkedAt, requireMember, requireSession, sessionsOf, sha256 } from "./model/session";
 
 const hashCode = (code: string) => sha256(`transfer:${code}`);
 
@@ -88,17 +88,31 @@ export const disconnectLater = mutation({
   returns: v.null(),
   handler: async (ctx, { session }) => {
     const current = await requireSession(ctx, session);
-    const sessions = await ctx.db
-      .query("sessions")
-      .withIndex("by_memberId", (q) => q.eq("memberId", current.memberId))
-      .take(500);
-    for (const s of sessions) {
+    for (const s of await sessionsOf(ctx, current.memberId)) {
       if (linkedAt(s) <= linkedAt(current)) continue;
       await dropSession(ctx, s);
       await ctx.db.delete("sessions", s._id);
     }
     const code = await findCode(ctx, current.memberId);
     if (code) await ctx.db.delete("transferCodes", code._id);
+    return null;
+  },
+});
+
+/**
+ * 이 브라우저만 빠져나온다. 남이 준 코드를 넣은 사람은 먼저 쓰던 쪽을 끊지 못하므로 스스로 나가야 한다.
+ * 마지막 브라우저가 나가면 아무도 그 기록을 볼 수도 지울 수도 없어서 막는다.
+ */
+export const leave = mutation({
+  args: { session: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { session }) => {
+    const current = await requireSession(ctx, session);
+    if ((await sessionsOf(ctx, current.memberId)).length < 2) {
+      throw new Error("다른 브라우저가 없어서 나갈 수 없습니다.");
+    }
+    await dropSession(ctx, current);
+    await ctx.db.delete("sessions", current._id);
     return null;
   },
 });

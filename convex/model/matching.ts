@@ -1,6 +1,8 @@
 import {
   ANSWER_LIMIT_MS,
   ANSWER_WAIT_MS,
+  MAX_PASSES,
+  REST_MS,
   SEEN_WITHIN_MS,
   SILENT_AFTER_MS,
 } from "../../lib/rules";
@@ -8,6 +10,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { closeWithRefund } from "./credits";
+import { mayPass } from "./limits";
 
 /**
  * 질문과 답변자를 잇는다.
@@ -115,6 +118,46 @@ export async function hasSeen(ctx: MutationCtx, assignment: Doc<"assignments">) 
   return latest !== undefined && latest.lastSeen >= assignment.deadline - ANSWER_LIMIT_MS;
 }
 
+/** 질문 주기를 멈춘다. 다시 누를 때까지 그대로다. */
+async function stop(
+  ctx: MutationCtx,
+  waiterId: Id<"waiters">,
+  notice: Doc<"waiters">["notice"] = null,
+) {
+  await ctx.db.patch("waiters", waiterId, {
+    state: "paused",
+    assignmentId: null,
+    notice,
+    since: Date.now(),
+    network: undefined,
+  });
+}
+
+/**
+ * 답하지 않고 끝난 배정을 센다. 넘기기만이 아니라 시간을 넘기거나 그만둔 것도 센다. 넘기기만 세면
+ * 일을 껐다 켜며 남의 질문을 계속 모을 수 있다. 질문자가 취소한 것은 답변자 탓이 아니라서 세지 않는다.
+ * 쉬어야 하면 true를 돌려준다.
+ */
+async function countPass(ctx: MutationCtx, waiter: Doc<"waiters">): Promise<boolean> {
+  const member = await ctx.db.get("members", waiter.memberId);
+  if (!member) return false;
+  const passes = (member.passes ?? 0) + 1;
+  const network = waiter.network === undefined || (await mayPass(ctx, waiter.network));
+  const rest = passes >= MAX_PASSES || !network;
+  await ctx.db.patch(
+    "members",
+    member._id,
+    rest ? { passes: 0, restUntil: Date.now() + REST_MS } : { passes },
+  );
+  return rest;
+}
+
+/** 답하지 않고 넘긴 사람에게 다음 질문을 준다. 너무 많이 넘겼으면 쉬게 한다. */
+export async function passOn(ctx: MutationCtx, waiter: Doc<"waiters">) {
+  if (await countPass(ctx, waiter)) await stop(ctx, waiter._id);
+  else await makeAvailable(ctx, waiter._id);
+}
+
 /** 답을 못 한 답변자를 쉬게 한다. 자리를 비웠을 수 있어서 다시 누를 때까지 질문을 주지 않는다. */
 export async function pause(
   ctx: MutationCtx,
@@ -123,12 +166,8 @@ export async function pause(
 ) {
   const waiter = await findWaiter(ctx, assignment.memberId);
   if (waiter?.assignmentId !== assignment._id) return;
-  await ctx.db.patch("waiters", waiter._id, {
-    state: "paused",
-    assignmentId: null,
-    notice,
-    since: Date.now(),
-  });
+  await countPass(ctx, waiter);
+  await stop(ctx, waiter._id, notice);
 }
 
 async function requestMatch(ctx: MutationCtx) {
@@ -152,7 +191,7 @@ export async function matchAll(ctx: MutationCtx) {
   for (const waiter of available) {
     const [latest] = await signalsOf(ctx, waiter.memberId);
     if (isAlive(latest)) waiters.push(waiter);
-    else await ctx.db.patch("waiters", waiter._id, { state: "paused", notice: "silent" });
+    else await stop(ctx, waiter._id, "silent");
   }
 
   for (const question of questions) {
@@ -210,7 +249,9 @@ export async function endShift(ctx: MutationCtx, waiter: Doc<"waiters">) {
   await ctx.db.delete("waiters", waiter._id);
   for (const s of await signalsOf(ctx, waiter.memberId)) await ctx.db.delete("signals", s._id);
   const assignment = waiter.assignmentId && (await ctx.db.get("assignments", waiter.assignmentId));
-  if (assignment?.outcome === "active") await release(ctx, assignment, "left");
+  if (assignment?.outcome !== "active") return;
+  await countPass(ctx, waiter);
+  await release(ctx, assignment, "left");
 }
 
 /** 질문자가 취소했을 때 답을 쓰던 사람에게 알리고 다음 질문을 준다. */

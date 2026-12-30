@@ -6,7 +6,7 @@ import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import type { Model } from "../lib/model";
 import { LEAVE_GRACE_MS } from "../lib/rules";
-import { CODE_TTL_MS } from "../lib/transfer";
+import { CODE_TTL_MS, ERASE_WAIT_MS } from "../lib/transfer";
 import { weekOf } from "../lib/week";
 
 const modules = import.meta.glob("../convex/**/*.ts");
@@ -347,6 +347,61 @@ describe("이전 코드", () => {
     await t.mutation(api.transfer.disconnectLater, { session: owner.session });
     expect(await thief.me()).toBeNull();
     expect(await owner.me()).toMatchObject({ devices: 1 });
+  });
+
+  it("남의 코드를 넣은 사람은 스스로 나갈 수 있고, 그 뒤 질문은 보이지 않는다", async () => {
+    const { t, person } = setup();
+    const [bait, victim] = [await person(), await person()];
+    const ask = (text: string) =>
+      victim.from.mutation(api.chat.ask, { session: victim.session, text, piiConfirmed: false });
+    const seen = async () =>
+      (await t.query(api.chat.state, { session: bait.session }))!.questions.map((q) => q.text);
+    await link(t, bait.session, victim.session);
+    await ask("속은 채로 한 질문");
+    await t.mutation(api.transfer.leave, { session: victim.session });
+    expect(await victim.me()).toBeNull();
+    expect(await bait.me()).toMatchObject({ devices: 1 });
+    await victim.from.action(api.members.start, { session: victim.session, ageConfirmed: true });
+    await ask("나온 뒤에 한 질문");
+    expect(await seen()).toEqual(["속은 채로 한 질문"]);
+  });
+
+  it("마지막 브라우저는 나갈 수 없다", async () => {
+    const { t, person } = setup();
+    const only = await person();
+    await expect(t.mutation(api.transfer.leave, { session: only.session })).rejects.toThrow("나갈 수 없");
+    expect(await only.me()).toMatchObject({ devices: 1 });
+  });
+
+  it("코드로 들어온 브라우저는 하루가 지나야 모두 지울 수 있다", async () => {
+    const { t, person, pass } = setup();
+    // 코드를 받은 쪽이 서비스를 더 일찍 쓰기 시작했어도 마찬가지다.
+    const thief = await person();
+    await pass(1000);
+    const owner = await person();
+    await pass(1000);
+    await link(t, owner.session, thief.session);
+    const erase = (session: string) => t.mutation(api.members.erase, { session });
+    expect((await owner.me())!.eraseAfter).toBeNull();
+    expect((await thief.me())!.eraseAfter).toBeGreaterThan(Date.now());
+    await expect(erase(thief.session)).rejects.toThrow("아직");
+    await pass(ERASE_WAIT_MS - 1000);
+    await expect(erase(thief.session)).rejects.toThrow("아직");
+    expect(await owner.me()).not.toBeNull();
+    await pass(1000);
+    await erase(thief.session);
+    expect(await owner.me()).toBeNull();
+  });
+
+  it("먼저 쓰던 브라우저는 바로 지우고, 그것이 나가면 남은 쪽도 바로 지운다", async () => {
+    const { t, person, pass } = setup();
+    const [first, later] = [await person(), await person()];
+    await pass(1000);
+    await link(t, first.session, later.session);
+    await t.mutation(api.transfer.leave, { session: first.session });
+    expect((await later.me())!.eraseAfter).toBeNull();
+    await t.mutation(api.members.erase, { session: later.session });
+    expect(await later.me()).toBeNull();
   });
 
   it("끊은 기기가 받아 둔 질문은 바로 넘어가고, 빈자리로 새 질문이 가지 않는다", async () => {

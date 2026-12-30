@@ -40,6 +40,10 @@ export default defineSchema({
     laughCount: v.optional(v.number()),
     /** 신고가 쌓이면 이 시각까지 답변할 수 없다. */
     blockedUntil: v.optional(v.number()),
+    /** 답하지 않고 끝낸 질문이 몇 번 이어졌는지. 답하면 0이 된다(model/matching.ts). */
+    passes: v.optional(v.number()),
+    /** 답하지 않은 질문이 많으면 이 시각까지 새 질문을 주지 않는다. */
+    restUntil: v.optional(v.number()),
     /** 제한에 이의를 냈고 아직 운영자가 보지 않았다. */
     appealedAt: v.optional(v.number()),
     /** 마지막으로 크레딧이 바뀐 시각. 1년 동안 그대로면 지운다(maintenance.ts). */
@@ -99,6 +103,8 @@ export default defineSchema({
       v.literal("silent"),
       v.literal("cancelled"),
     ),
+    /** 일을 시작한 곳. 주소가 아니라 바꾼 값이고, 질문을 받는 동안에만 둔다. */
+    network: v.optional(v.string()),
   })
     .index("by_memberId", ["memberId"])
     .index("by_state_and_since", ["state", "since"]),

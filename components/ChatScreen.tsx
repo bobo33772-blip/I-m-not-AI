@@ -4,7 +4,7 @@ import { useConvexConnectionState } from "convex/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ring, useAlerts } from "@/lib/alerts";
 import { NAMELESS } from "@/lib/model";
-import { INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
+import { hasSecretNumber, INITIAL_CREDITS, MAX_QUESTION_LENGTH } from "@/lib/rules";
 import { checkText, visible, type PiiKind } from "@/lib/safety";
 import { useChat, type ChatQuestion } from "@/lib/useChat";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -17,7 +17,7 @@ import { TopBar } from "./TopBar";
 
 const PRIVACY_HINT = "사람이 읽습니다. 개인정보는 적지 마세요.";
 
-type Notice = "crisis" | "banned" | "contact" | "too_fast" | "failed" | null;
+type Notice = "crisis" | "banned" | "contact" | "secret_number" | "too_fast" | "failed" | null;
 
 export function ChatScreen() {
   const chat = useChat();
@@ -40,10 +40,15 @@ export function ChatScreen() {
 
   async function send(piiConfirmed = false) {
     // 상담 번호는 서버를 기다리지 않고 바로 보여 준다. 이 글은 서버로 보내지도 않는다.
-    if (checkText(draft).crisis) {
+    const safety = checkText(draft);
+    if (safety.crisis) {
       setDraft("");
       setPii(null);
       setNotice("crisis");
+      return;
+    }
+    if (hasSecretNumber(safety.pii)) {
+      setNotice("secret_number");
       return;
     }
     // Enter를 연달아 눌러도 같은 질문이 두 번 가지 않게 한다.
@@ -72,6 +77,7 @@ export function ChatScreen() {
         break;
       case "banned":
       case "contact":
+      case "secret_number":
       case "too_fast":
         setNotice(result.reason);
         break;
@@ -144,6 +150,12 @@ export function ChatScreen() {
           <p className="error" role="alert">
             만나자거나 연락처, 사진을 달라는 말과 링크, 메신저 아이디는 보낼 수 없습니다. 크레딧은 쓰지
             않았습니다.
+          </p>
+        )}
+        {notice === "secret_number" && (
+          <p className="error" role="alert">
+            주민등록번호나 카드번호처럼 보이는 숫자가 있어서 보내지 않았습니다. 모르는 사람이 읽는 곳이니 빼고
+            다시 보내 주세요.
           </p>
         )}
         {notice === "too_fast" && (

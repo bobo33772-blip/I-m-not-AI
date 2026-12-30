@@ -83,6 +83,7 @@ export const ask = mutation({
         v.literal("crisis"),
         v.literal("banned"),
         v.literal("contact"),
+        v.literal("secret_number"),
         v.literal("no_credit"),
         v.literal("too_fast"),
       ),

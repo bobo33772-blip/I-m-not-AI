@@ -44,6 +44,27 @@ test("질문을 너무 빨리 보내면 크레딧을 쓰지 않고 기다리게 
   await expectCredits(asker, 3);
 });
 
+test("주민등록번호와 카드번호는 보내지 않고, 전화번호는 물어보고 보낸다", async ({ open }) => {
+  const page = await open("/");
+  const sent: string[] = [];
+  page.on("websocket", (ws) => ws.on("framesent", (f) => sent.push(String(f.payload))));
+  await page.reload();
+  await expect(questionBox(page)).toBeVisible();
+  for (const text of ["900101-1234567 운세 봐줘", "1234 5678 9012 3456 이 카드 돼?"]) {
+    await ask(page, text);
+    await expect(page.getByText("주민등록번호나 카드번호처럼 보이는 숫자")).toBeVisible();
+    await expect(questionBox(page)).toHaveValue(text);
+  }
+  await expectUsable(page, "번호 차단");
+  await expectCredits(page, 3);
+  await ask(page, "010-1234-5678 이 번호 좋아?");
+  await button(page, "그대로 보내기").click();
+  await expect(page.getByText("생각 중")).toBeVisible();
+  // 막은 번호는 브라우저를 떠나지도 않는다.
+  expect(sent.some((f) => f.includes("010-1234-5678"))).toBe(true);
+  expect(sent.filter((f) => /900101|9012/.test(f))).toEqual([]);
+});
+
 test("서로 다른 곳에서 3명이 신고하면 답변이 막히고, 이의를 낼 수 있다", async ({ open }) => {
   const worker = await hire(open);
   for (const n of [1, 2, 3]) {

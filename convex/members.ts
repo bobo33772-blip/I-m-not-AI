@@ -5,7 +5,15 @@ import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { eraseMember } from "./model/erase";
 import { mayJoin } from "./model/limits";
-import { findMember, findSession, hashToken, linkedAt, requireMember } from "./model/session";
+import {
+  eraseAfter,
+  findMember,
+  findSession,
+  hashToken,
+  linkedAt,
+  requireSession,
+  sessionsOf,
+} from "./model/session";
 import { checkHuman } from "./model/turnstile";
 import { model } from "./schema";
 
@@ -53,12 +61,15 @@ export const join = internalMutation({
   },
 });
 
-/** 내 기록을 모두 지운다. 무엇이 남는지는 model/erase.ts에 적었다. */
+/** 내 기록을 모두 지운다. 무엇이 남는지는 model/erase.ts에, 누가 기다리는지는 eraseAfter에 적었다. */
 export const erase = mutation({
   args: { session: v.string() },
   returns: v.null(),
   handler: async (ctx, { session }) => {
-    await eraseMember(ctx, (await requireMember(ctx, session))._id);
+    const current = await requireSession(ctx, session);
+    const after = eraseAfter(current, await sessionsOf(ctx, current.memberId));
+    if (after !== null && Date.now() < after) throw new Error("아직 지울 수 없습니다.");
+    await eraseMember(ctx, current.memberId);
     return null;
   },
 });
@@ -77,16 +88,15 @@ export const me = query({
       devices: v.number(),
       /** 그중 지금 브라우저보다 나중에 이어져서 여기서 끊을 수 있는 수. */
       laterDevices: v.number(),
+      /** 이 시각부터 여기서 모두 지울 수 있다. 바로 지울 수 있으면 null이다. */
+      eraseAfter: v.union(v.number(), v.null()),
     }),
   ),
   handler: async (ctx, { session }) => {
     const current = await findSession(ctx, session);
     const member = current && (await ctx.db.get("members", current.memberId));
     if (!member) return null;
-    const sessions = await ctx.db
-      .query("sessions")
-      .withIndex("by_memberId", (q) => q.eq("memberId", member._id))
-      .take(20);
+    const sessions = await sessionsOf(ctx, member._id);
     return {
       credits: member.credits,
       model: member.model ?? null,
@@ -94,6 +104,7 @@ export const me = query({
       answers: member.answerCount ?? 0,
       devices: sessions.length,
       laterDevices: sessions.filter((s) => linkedAt(s) > linkedAt(current)).length,
+      eraseAfter: eraseAfter(current, sessions),
     };
   },
 });

@@ -5,6 +5,7 @@ import type { DrawingRejection, Stroke } from "@/lib/drawing";
 import {
   ANSWER_LIMIT_MS,
   MAX_ANSWER_LENGTH,
+  REST_MS,
   type AnswerRejection,
   type ReportReason,
 } from "@/lib/rules";
@@ -37,6 +38,7 @@ export function JobCard({
   text,
   deadline,
   drawing,
+  passesLeft,
   serverNow,
   onAnswer,
   onSkip,
@@ -46,6 +48,8 @@ export function JobCard({
   deadline: number;
   /** 그림으로 답할 수 있는지. 운영자가 끄면 글만 받는다. */
   drawing: boolean;
+  /** 답하지 않고 몇 번 더 넘기면 쉬는지. */
+  passesLeft: number;
   serverNow: () => number;
   onAnswer: (content: AnswerContent) => Promise<"ok" | Refusal>;
   onSkip: (report: ReportReason | null) => Promise<unknown>;
@@ -184,6 +188,12 @@ export function JobCard({
           질문자가 위험해 보여요
         </button>
       </div>
+      {passesLeft <= 2 && (
+        <p className="small" role="status">
+          {passesLeft === 1 ? "이번에도 답하지 않으면" : `답하지 않은 질문이 ${passesLeft}번 더 이어지면`}{" "}
+          {REST_MS / 60_000}분 동안 새 질문이 오지 않습니다.
+        </p>
+      )}
       {worrying && (
         <WorryDialog onClose={() => setWorrying(false)} onConfirm={() => close(onWorry)} />
       )}

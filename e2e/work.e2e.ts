@@ -1,12 +1,15 @@
 import {
   answerBox,
   ask,
+  backdoor,
   button,
   expect,
   expectCredits,
   expectJob,
+  expectUsable,
   expectWaiting,
   hire,
+  outsider,
   reply,
   report,
   test,
@@ -81,6 +84,26 @@ test("넘기거나 창을 닫으면 다음 사람에게 간다. 새로고침이�
   await expectJob(second, "아무 말이나 해 줘");
   await second.close();
   await expectJob(third, "아무 말이나 해 줘");
+});
+
+test("답하지 않은 질문이 이어지면 미리 알리고, 10분 쉬게 한다", async ({ open }) => {
+  const worker = await hire(open);
+  const warning = worker.getByText("분 동안 새 질문이 오지 않습니다");
+  for (const n of [1, 2, 3, 4, 5]) {
+    await (await outsider(`203.0.113.${n}`)).ask(`질문 ${n}`);
+    await expectJob(worker, `질문 ${n}`);
+    if (n < 4) await expect(warning).toBeHidden();
+    else await expect(warning).toContainText(n === 4 ? "2번 더" : "이번에도");
+    if (n === 4) await expectUsable(worker, "쉬기 전 알림");
+    await button(worker, "다른 모델에게 넘기기").click();
+  }
+  await expect(worker.getByRole("heading", { name: "잠깐 쉬는 시간임다" })).toBeVisible();
+  await expectUsable(worker, "쉬는 화면");
+  await worker.reload();
+  await expect(worker.getByRole("heading", { name: "잠깐 쉬는 시간임다" })).toBeVisible();
+  await backdoor("endRest", { ms: 1500 });
+  await button(worker, "다시 질문 받기").click();
+  await expectWaiting(worker);
 });
 
 test("취소하거나 신고하면 다시 기다리고, 신고한 답은 숨긴다", async ({ open }) => {

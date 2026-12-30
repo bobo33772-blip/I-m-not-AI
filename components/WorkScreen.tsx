@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ring, useAlerts } from "@/lib/alerts";
+import { useReached } from "@/lib/useReached";
 import { useWork, type Work } from "@/lib/useWork";
 import { AlertToggles } from "./AlertToggles";
 import { BoxMascot } from "./BoxMascot";
@@ -112,6 +113,7 @@ function Desk({
           text={job.text}
           deadline={job.deadline}
           drawing={state.drawing}
+          passesLeft={state.passesLeft}
           serverNow={work.serverNow}
           onAnswer={async (content) => {
             const result = await work.answer(job.id, content);
@@ -178,13 +180,12 @@ function Lobby({
   onEdit: () => void;
   onAppeal: () => void;
 }) {
-  const { model, phase, notice, blockedUntil, appealed, laughs } = state;
+  const { model, phase, notice, blockedUntil, appealed, restUntil, laughs } = state;
   const [card, setCard] = useState(false);
-  // 막힌 시각이 지났는지는 서버가 다시 확인한다. 화면은 들어올 때 한 번만 본다.
-  const [openedAt] = useState(() => Date.now());
-  const blocked = blockedUntil !== null && blockedUntil > openedAt;
+  const unblocked = useReached(blockedUntil);
+  const rested = useReached(restUntil);
 
-  if (blocked) {
+  if (blockedUntil !== null && !unblocked) {
     return (
       <div className="lobby">
         <BoxMascot size={132} />
@@ -213,6 +214,26 @@ function Lobby({
             억울함다, 다시 봐 주세요
           </button>
         )}
+      </div>
+    );
+  }
+
+  if (restUntil !== null && !rested) {
+    return (
+      <div className="lobby">
+        <BoxMascot size={132} />
+        <h2>잠깐 쉬는 시간임다</h2>
+        <p>
+          답하지 않은 질문이 많아서{" "}
+          <b>
+            {new Date(restUntil).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })}
+          </b>
+          까지 새 질문을 보내지 않습니다. 답하지 않고 남의 질문만 모으는 것을 막으려는 것입니다. 질문은 그대로 할
+          수 있습니다.
+        </p>
+        <p className="small">
+          같은 인터넷을 쓰는 다른 사람이 많이 넘겨도 쉴 수 있습니다. 시간이 되면 이 화면이 저절로 바뀝니다.
+        </p>
       </div>
     );
   }

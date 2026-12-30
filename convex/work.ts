@@ -1,13 +1,13 @@
 import { v } from "convex/values";
 import { screenDrawing, unpack, type Stroke } from "../lib/drawing";
 import { screenModel } from "../lib/model";
-import { LEAVE_GRACE_MS, sameAnswer, screenAnswer } from "../lib/rules";
+import { LEAVE_GRACE_MS, MAX_PASSES, sameAnswer, screenAnswer } from "../lib/rules";
 import { visible } from "../lib/safety";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { addCredits, closeWithRefund } from "./model/credits";
-import { mayWorry } from "./model/limits";
+import { callerNetwork, mayWorry } from "./model/limits";
 import {
   dropSignals,
   endShift,
@@ -16,6 +16,7 @@ import {
   hasSeen,
   makeAvailable,
   matchAll,
+  passOn,
   pause,
   release,
   touch,
@@ -37,6 +38,10 @@ export const state = query({
       model: v.union(model, v.null()),
       blockedUntil: v.union(v.number(), v.null()),
       appealed: v.boolean(),
+      /** 답하지 않은 질문이 많아서 이 시각까지 쉰다. */
+      restUntil: v.union(v.number(), v.null()),
+      /** 답하지 않고 몇 번 더 넘기면 쉬는지. */
+      passesLeft: v.number(),
       /** 그림으로 답할 수 있는지. 운영자가 끌 수 있다. */
       drawing: v.boolean(),
       phase: v.union(
@@ -71,6 +76,8 @@ export const state = query({
       model: member.model ?? null,
       blockedUntil: member.blockedUntil ?? null,
       appealed: member.appealedAt !== undefined,
+      restUntil: member.restUntil ?? null,
+      passesLeft: MAX_PASSES - (member.passes ?? 0),
       drawing: await drawingOn(ctx),
       phase: waiter?.state ?? ("off" as const),
       notice: waiter?.notice ?? null,
@@ -114,6 +121,7 @@ export const clockIn = mutation({
     const member = await requireMember(ctx, session);
     if (!member.model) throw new Error("모델을 먼저 만들어 주세요.");
     if ((member.blockedUntil ?? 0) > Date.now()) throw new Error("지금은 답변할 수 없습니다.");
+    if ((member.restUntil ?? 0) > Date.now()) throw new Error("잠깐 쉬는 중입니다.");
     await touch(ctx, await requireSession(ctx, session), pageId(page));
     const waiter = await findWaiter(ctx, member._id);
     if (waiter && waiter.state !== "paused") return null;
@@ -126,6 +134,7 @@ export const clockIn = mutation({
         assignmentId: null,
         notice: null,
       }));
+    await ctx.db.patch("waiters", waiterId, { network: await callerNetwork(ctx) });
     await makeAvailable(ctx, waiterId);
     return null;
   },
@@ -307,7 +316,10 @@ export const answer = mutation({
       assignmentId: undefined,
       answerId,
     });
-    await ctx.db.patch("members", member._id, { answerCount: (member.answerCount ?? 0) + 1 });
+    await ctx.db.patch("members", member._id, {
+      answerCount: (member.answerCount ?? 0) + 1,
+      passes: 0,
+    });
     await addCredits(ctx, member._id, 1, "answer", assignment.questionId);
     await makeAvailable(ctx, waiter._id);
     return "ok";
@@ -339,7 +351,7 @@ export const skip = mutation({
       }
     }
     await release(ctx, assignment, "skipped");
-    await makeAvailable(ctx, waiter._id);
+    await passOn(ctx, waiter);
     return null;
   },
 });
@@ -362,7 +374,7 @@ export const worry = mutation({
     } else {
       await release(ctx, job.assignment, "skipped");
     }
-    await makeAvailable(ctx, job.waiter._id);
+    await passOn(ctx, job.waiter);
     return null;
   },
 });

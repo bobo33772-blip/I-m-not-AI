@@ -7,6 +7,8 @@ import {
   ANSWER_LIMIT_MS,
   ANSWER_WAIT_MS,
   LEAVE_GRACE_MS,
+  MAX_PASSES,
+  REST_MS,
   SEEN_WITHIN_MS,
   SILENT_AFTER_MS,
 } from "../lib/rules";
@@ -419,12 +421,19 @@ describe("위험해 보여요", () => {
 
   it("계속 누르면 질문을 닫지 않고 다음 사람에게 넘긴다", async () => {
     const { person, worker } = setup();
-    const troll = await worker();
+    // 한 사람은 다섯 번이면 쉬게 된다. 같은 네트워크에서 다른 계정으로 이어 눌러 본다.
+    const troll = await worker("198.51.100.7");
     const askers = [];
     for (let i = 0; i < 6; i++) askers.push(await person());
-    for (const p of askers) {
+    for (const p of askers.slice(0, 4)) {
       await p.ask("멀쩡한 질문");
       await troll.worry();
+    }
+    await troll.clockOut();
+    const other = await worker("198.51.100.7");
+    for (const p of askers.slice(4)) {
+      await p.ask("멀쩡한 질문");
+      await other.worry();
     }
     const statuses = await Promise.all(askers.map(async (p) => (await p.chat()).questions[0].status));
     expect(statuses).toEqual([...Array(5).fill("worried"), "waiting"]);
@@ -439,6 +448,102 @@ describe("위험해 보여요", () => {
     const assignmentId = (await a.work()).job!.id;
     await t.mutation(api.work.worry, { session: b.session, assignmentId });
     expect((await asker.chat()).questions[0].status).toBe("assigned");
+  });
+});
+
+describe("질문만 모으기", () => {
+  /** 답을 기다리는 질문을 여럿 쌓아 둔다. 한 사람은 연달아 3개까지만 묻는다. */
+  async function pile({ person }: ReturnType<typeof setup>, count: number) {
+    for (let i = 0; i < count; i++) await (await person()).ask(`질문 ${i}`);
+  }
+
+  it("답하지 않고 다섯 번 이어지면 10분 쉰다", async () => {
+    const s = setup();
+    await pile(s, 8);
+    const w = await s.worker();
+    for (const left of [4, 3, 2, 1]) {
+      await w.skip();
+      expect(await w.work()).toMatchObject({ phase: "busy", passesLeft: left, restUntil: null });
+    }
+    await w.skip();
+    expect(await w.work()).toMatchObject({ phase: "paused", job: null, notice: null });
+    expect((await w.work()).restUntil).toBeGreaterThan(Date.now());
+    await expect(w.clockIn()).rejects.toThrow("쉬는 중");
+    // 넘긴 질문은 다른 사람이 받는다.
+    expect((await (await s.worker()).work()).job?.text).toBe("질문 0");
+    await s.pass(REST_MS);
+    await w.clockIn();
+    expect((await w.work()).phase).not.toBe("paused");
+  });
+
+  it("한 번이라도 답하면 처음부터 다시 센다", async () => {
+    const s = setup();
+    await pile(s, 8);
+    const w = await s.worker();
+    for (let i = 0; i < 4; i++) await w.skip();
+    expect(await w.answer()).toBe("ok");
+    expect(await w.work()).toMatchObject({ phase: "busy", passesLeft: MAX_PASSES });
+  });
+
+  it("일을 껐다 켜거나, 신고하거나, 시간을 넘기거나, 신호를 보내지 않은 것도 센다", async () => {
+    const s = setup();
+    await pile(s, 8);
+    const w = await s.worker();
+    const left = async () => (await w.work()).passesLeft;
+    await w.clockOut();
+    expect(await left()).toBe(4);
+    await w.clockIn();
+    await w.skip("욕설, 혐오");
+    expect(await left()).toBe(3);
+    await s.pass(SEEN_WITHIN_MS);
+    expect(await w.work()).toMatchObject({ phase: "paused", notice: "silent", passesLeft: 2 });
+    await w.clockIn();
+    await w.signal();
+    await s.pass(ANSWER_LIMIT_MS);
+    expect(await w.work()).toMatchObject({ phase: "paused", notice: "timeout", passesLeft: 1 });
+    await w.clockIn();
+    await w.worry();
+    expect((await w.work()).restUntil).toBeGreaterThan(Date.now());
+  });
+
+  it("질문자가 취소한 것은 세지 않는다", async () => {
+    const s = setup();
+    const [asker, w] = [await s.person(), await s.worker()];
+    await asker.ask("질문");
+    const { id: questionId } = (await asker.chat()).questions[0];
+    await s.act(api.chat.cancel, { session: asker.session, questionId });
+    expect(await w.work()).toMatchObject({ phase: "available", passesLeft: MAX_PASSES });
+  });
+
+  it("같은 네트워크에서 계정을 바꿔 가며 모아도 끝이 있다. 다른 곳은 상관없다", async () => {
+    const s = setup();
+    await pile(s, 6);
+    const spy = "198.51.100.7";
+    const read = [];
+    for (let i = 0; i < 25; i++) {
+      const w = await s.worker(spy);
+      while ((await w.work()).job) {
+        read.push((await w.work()).job!.text);
+        await w.skip();
+      }
+      await w.clockOut();
+    }
+    expect(read.length).toBeGreaterThan(50);
+    expect(read.length).toBeLessThanOrEqual(85); // 60번 뒤에는 한 사람이 하나씩만 본다.
+    const honest = await s.worker();
+    await honest.skip();
+    expect(await honest.work()).toMatchObject({ phase: "busy", restUntil: null });
+  });
+
+  it("네트워크 값은 질문을 받는 동안에만 둔다", async () => {
+    const s = setup();
+    const w = await s.worker();
+    const saved = () => s.t.run(async (ctx) => (await ctx.db.query("waiters").first())?.network);
+    expect(await saved()).toMatch(/^[0-9a-f]{32}$/);
+    await pile(s, 1);
+    await s.pass(SEEN_WITHIN_MS);
+    expect((await w.work()).phase).toBe("paused");
+    expect(await saved()).toBeNull();
   });
 });
 

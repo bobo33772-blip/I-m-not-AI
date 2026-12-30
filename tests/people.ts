@@ -46,6 +46,7 @@ export function setup() {
       work,
       ask: (text: string) => act(api.chat.ask, { session, text, piiConfirmed: false }),
       clockIn: () => act(api.work.clockIn, { session, page: "1" }),
+      clockOut: () => act(api.work.clockOut, { session }),
       /** 화면이 켜져 있다는 신호. 실제 화면은 질문을 받자마자 보낸다. */
       signal: () => act(api.work.signal, { session, page: "1" }),
       // 같은 답을 되풀이하면 막히므로, 내용이 상관없을 때는 매번 다르게 쓴다.
@@ -71,8 +72,8 @@ export function setup() {
         }),
     };
   }
-  async function worker() {
-    const p = await person();
+  async function worker(ip?: string) {
+    const p = await person(ip);
     await act(api.work.saveModel, { session: p.session, model: MODEL });
     await p.clockIn();
     return p;

@@ -2,6 +2,8 @@
 
 export const CODE_LENGTH = 8;
 export const CODE_TTL_MS = 10 * 60 * 1000;
+/** 코드로 이은 브라우저는 이만큼 지나야 기록을 모두 지울 수 있다. 그사이 주인이 끊을 수 있다. */
+export const ERASE_WAIT_MS = 24 * 60 * 60 * 1000;
 /** 0과 O, 1과 I와 L처럼 헷갈리는 글자는 뺐다. */
 export const CODE_LETTERS = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 

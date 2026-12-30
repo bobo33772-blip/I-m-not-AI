@@ -19,4 +19,9 @@ describe("질문 검사 순서", () => {
     expect(screen("010-1234-5678")).toEqual({ ok: false, reason: "pii", kinds: ["전화번호"] });
     expect(screen("010-1234-5678", 3, true)).toBeNull();
   });
+  it("주민등록번호와 카드번호는 확인해도 보내지 않는다", () => {
+    for (const text of ["900101-1234567 운세 봐줘", "1234 5678 9012 3456 이 카드 돼?"]) {
+      expect(screen(text, 3, true)).toEqual({ ok: false, reason: "secret_number" });
+    }
+  });
 });

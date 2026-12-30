@@ -15,6 +15,7 @@ export function useSettings() {
   const createCode = useMutation(api.transfer.create);
   const redeemCode = useMutation(api.transfer.redeem);
   const disconnect = useMutation(api.transfer.disconnectLater);
+  const leave = useMutation(api.transfer.leave);
   const erase = useMutation(api.members.erase);
 
   const need = () => {
@@ -29,6 +30,10 @@ export function useSettings() {
     createCode: () => createCode({ session: need() }),
     redeemCode: (code: string) => redeemCode({ session: need(), code }),
     disconnectLater: () => disconnect({ session: need() }),
+    leave: async () => {
+      await leave({ session: need() });
+      forgetSession();
+    },
     eraseAll: async () => {
       await withRetry(() => erase({ session: need() }));
       forgetSession();

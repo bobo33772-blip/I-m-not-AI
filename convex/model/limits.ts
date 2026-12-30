@@ -29,6 +29,14 @@ const limiter = new RateLimiter(components.rateLimiter, {
     shards: 20,
   },
   askPerMember: { kind: "token bucket", rate: 6, period: MINUTE, capacity: 3 },
+  passPerNetwork: { kind: "token bucket", rate: 120, period: HOUR, capacity: 60, shards: 3 },
+  passPerNetworkChecked: {
+    kind: "token bucket",
+    rate: 1200,
+    period: HOUR,
+    capacity: 300,
+    shards: 20,
+  },
   worryPerNetwork: { kind: "token bucket", rate: 10, period: HOUR, capacity: 5 },
   makeCodePerMember: { kind: "token bucket", rate: 10, period: HOUR, capacity: 5 },
   useCodePerNetwork: { kind: "token bucket", rate: 20, period: HOUR, capacity: 10 },
@@ -62,6 +70,12 @@ export async function mayAsk(ctx: MutationCtx, memberId: string): Promise<boolea
   // 확인 없이 들어온 사람이 섞여도 된다. 그 수는 mayJoin이 막고, 질문마다 크레딧이 든다.
   const limit = asksCloudflare() ? "askPerNetworkChecked" : "askPerNetwork";
   return (await limiter.limit(ctx, limit, { key: await callerNetwork(ctx) })).ok;
+}
+
+/** 답하지 않고 질문만 모으는 것을 막는다. 회원을 새로 만들어 가며 모아도 여기서 걸린다. */
+export async function mayPass(ctx: MutationCtx, network: string): Promise<boolean> {
+  const limit = asksCloudflare() ? "passPerNetworkChecked" : "passPerNetwork";
+  return (await limiter.limit(ctx, limit, { key: network })).ok;
 }
 
 /** "위험해 보여요"는 질문을 닫는다. 장난으로 남의 질문을 계속 닫지 못하게 센다. */

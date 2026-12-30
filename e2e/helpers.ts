@@ -28,7 +28,7 @@ function backendUrl(): string {
 }
 
 /** backdoor.ts의 함수를 부른다. */
-export const backdoor = (name: "reset" | "expireAll" | "setDrawing", args = {}) =>
+export const backdoor = (name: "reset" | "expireAll" | "setDrawing" | "endRest", args = {}) =>
   new ConvexHttpClient(backendUrl()).mutation(anyApi.e2e[name], args);
 
 type Open = (path: string, options?: BrowserContextOptions & { start?: boolean }) => Promise<Page>;

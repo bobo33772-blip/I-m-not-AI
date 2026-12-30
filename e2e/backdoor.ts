@@ -30,6 +30,16 @@ export const setDrawing = mutation({
   },
 });
 
+/** 쉬는 사람이 ms 뒤에 쉬기를 마치게 한다. 10분을 기다리지 않는다. */
+export const endRest = mutation({
+  args: { ms: v.number() },
+  handler: async (ctx, { ms }) => {
+    for (const { _id, restUntil } of await ctx.db.query("members").collect()) {
+      if (restUntil) await ctx.db.patch("members", _id, { restUntil: Date.now() + ms });
+    }
+  },
+});
+
 /** 답변자를 기다리는 질문을 모두 만료시킨다. 10분을 기다리지 않는다. */
 export const expireAll = mutation({
   args: {},
